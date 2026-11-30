@@ -244,6 +244,74 @@ namespace AudioProtheses.Tests
                 Check.Near(big[i], small[i], 1e-6, "échantillon " + i);
         }
 
+        public static void NonFiniteInputDoesNotKillChain()
+        {
+            for (int mode = 0; mode < 3; mode++)
+            {
+                bool comp = mode != 1;
+                bool byp = mode == 2;
+                string label = "mode " + mode + " : ";
+                ProcessingChain chain = new ProcessingChain(48000, 1);
+                ChainSettings s = ChainSettings.Default();
+                s.Compressor.Enabled = comp;
+                s.EqGainsDb[17] = 6;
+                chain.Apply(s);
+                chain.Bypass = byp;
+
+                float[] a = Sine(0, 4800, 1, 48000, 0.1, -1);
+                a[100] = float.NaN;
+                chain.Process(a, a.Length);
+                float[] b = Sine(4800, 4800, 1, 48000, 0.1, -1);
+                b[200] = float.PositiveInfinity;
+                b[300] = float.NegativeInfinity;
+                chain.Process(b, b.Length);
+                float[] c = Sine(9600, 9600, 1, 48000, 0.1, -1);
+                chain.Process(c, c.Length);
+
+                double max = 0;
+                for (int i = 0; i < c.Length; i++)
+                {
+                    Check.True(!float.IsNaN(c[i]) && !float.IsInfinity(c[i]), label + "sortie finie " + i);
+                    max = Math.Max(max, Math.Abs(c[i]));
+                }
+                Check.True(max > 0.05, label + "sortie non nulle après NaN/Inf (crête " + max + ")");
+                for (int i = 0; i < b.Length; i++)
+                    Check.True(!float.IsNaN(b[i]) && !float.IsInfinity(b[i]), label + "bloc Inf fini " + i);
+            }
+        }
+
+        public static void EqChangeIsRamped()
+        {
+            ProcessingChain chain = new ProcessingChain(48000, 1);
+            chain.Apply(NoCompressor());
+            float[] warm = Sine(0, 4812, 1, 48000, 0.05, -1);
+            chain.Process(warm, warm.Length);
+
+            ChainSettings s = NoCompressor();
+            s.EqGainsDb[17] = 15;
+            chain.Apply(s);
+            int frames = 9600;
+            float[] buf = Sine(4812, frames, 1, 48000, 0.05, -1);
+            chain.Process(buf, buf.Length);
+
+            double finalPeak = 0;
+            for (int i = frames - 480; i < frames; i++) finalPeak = Math.Max(finalPeak, Math.Abs(buf[i]));
+            Check.Near(20 * Math.Log10(finalPeak / 0.05), 15, 0.6, "régime établi");
+
+            int reached = -1;
+            for (int w = 0; w + 48 <= frames; w += 48)
+            {
+                double p = 0;
+                for (int i = w; i < w + 48; i++) p = Math.Max(p, Math.Abs(buf[i]));
+                if (p >= 0.95 * finalPeak) { reached = w; break; }
+            }
+            Check.True(reached >= 1200, "régime atteint trop tôt, trame " + reached);
+
+            double steady = MaxStep(buf, frames - 480, frames);
+            double all = MaxStep(buf, 0, frames);
+            Check.True(all <= 2 * steady, "saut " + all + " > 2 x " + steady);
+        }
+
         public static void SettingsClampAndClone()
         {
             ChainSettings s = ChainSettings.Default();

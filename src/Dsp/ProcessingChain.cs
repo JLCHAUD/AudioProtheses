@@ -11,6 +11,7 @@ namespace AudioProtheses.Dsp
     {
         private const double RampMs = 30;
         private const int MaxChunkSamples = 65536;
+        private const int EqSubBlockFrames = 64;
 
         private readonly GraphicEq eq;
         private readonly Compressor compressor;
@@ -30,6 +31,12 @@ namespace AudioProtheses.Dsp
 
         // fil audio seulement
         private bool settingsApplied;
+        private readonly double[] currentEq = new double[GraphicEq.BandCount];
+        private readonly double[] targetEq = new double[GraphicEq.BandCount];
+        private readonly double[] eqStep = new double[GraphicEq.BandCount];
+        private int eqRemaining;
+        private readonly int eqRampBlocks;
+        private readonly float[] eqBlock;
         private bool started;
         private double mixTarget;
 
@@ -47,6 +54,9 @@ namespace AudioProtheses.Dsp
             mix.Jump(0.0);
             chunkSamples = Math.Max(1, MaxChunkSamples / channels) * channels;
             scratch = new float[chunkSamples];
+            eqBlock = new float[EqSubBlockFrames * channels];
+            eqRampBlocks = (int)Math.Ceiling(RampMs * sampleRate / 1000.0 / EqSubBlockFrames);
+            if (eqRampBlocks < 1) eqRampBlocks = 1;
         }
 
         public double SampleRate { get; private set; }
@@ -77,6 +87,8 @@ namespace AudioProtheses.Dsp
         {
             ChainSettings c = s.Clone();
             c.Clamp();
+            // Configure est thread-safe et allouée ici (fil appelant), pas dans Process.
+            compressor.Configure(c.Compressor);
             lock (sync)
             {
                 pending = c;
@@ -136,8 +148,24 @@ namespace AudioProtheses.Dsp
 
         private void ApplySettings(ChainSettings s)
         {
-            eq.SetGains(s.EqGainsDb);
-            compressor.Configure(s.Compressor);
+            if (!settingsApplied)
+            {
+                Array.Copy(s.EqGainsDb, currentEq, GraphicEq.BandCount);
+                Array.Copy(s.EqGainsDb, targetEq, GraphicEq.BandCount);
+                eqRemaining = 0;
+                eq.SetGains(currentEq);
+            }
+            else
+            {
+                Array.Copy(s.EqGainsDb, targetEq, GraphicEq.BandCount);
+                bool differs = false;
+                for (int i = 0; i < GraphicEq.BandCount; i++)
+                {
+                    eqStep[i] = (targetEq[i] - currentEq[i]) / eqRampBlocks;
+                    if (targetEq[i] != currentEq[i]) differs = true;
+                }
+                eqRemaining = differs ? eqRampBlocks : 0;
+            }
             double pre = Math.Pow(10.0, s.PreGainDb / 20.0);
             double vol = Math.Pow(10.0, s.VolumeDb / 20.0);
             if (!settingsApplied)
@@ -153,6 +181,39 @@ namespace AudioProtheses.Dsp
             }
         }
 
+        // Pendant une rampe, les gains de l'égaliseur avancent d'un pas par sous-bloc de 64 trames.
+        private void ProcessEq(float[] wet, int n)
+        {
+            if (eqRemaining <= 0)
+            {
+                eq.Process(wet, n);
+                return;
+            }
+            int ch = Channels;
+            int frames = n / ch;
+            for (int f = 0; f < frames; f += EqSubBlockFrames)
+            {
+                if (eqRemaining > 0)
+                {
+                    eqRemaining--;
+                    if (eqRemaining == 0)
+                        Array.Copy(targetEq, currentEq, GraphicEq.BandCount);
+                    else
+                        for (int i = 0; i < GraphicEq.BandCount; i++) currentEq[i] += eqStep[i];
+                    eq.SetGains(currentEq);
+                }
+                int len = Math.Min(EqSubBlockFrames, frames - f) * ch;
+                if (len == wet.Length)
+                {
+                    eq.Process(wet, len);
+                    continue;
+                }
+                Array.Copy(wet, f * ch, eqBlock, 0, len);
+                eq.Process(eqBlock, len);
+                Array.Copy(eqBlock, 0, wet, f * ch, len);
+            }
+        }
+
         private void ProcessChunk(float[] buf, int offset, int n)
         {
             int ch = Channels;
@@ -165,9 +226,13 @@ namespace AudioProtheses.Dsp
                 double g = preGain.Next();
                 int o = f * ch;
                 for (int c = 0; c < ch; c++)
-                    wet[o + c] = (float)(buf[offset + o + c] * g);
+                {
+                    double x = buf[offset + o + c];
+                    if (double.IsNaN(x) || double.IsInfinity(x)) x = 0.0;
+                    wet[o + c] = (float)(x * g);
+                }
             }
-            eq.Process(wet, n);
+            ProcessEq(wet, n);
             compressor.Process(wet, n);
             for (int f = 0; f < frames; f++)
             {
