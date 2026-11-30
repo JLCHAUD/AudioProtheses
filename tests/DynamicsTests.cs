@@ -179,6 +179,8 @@ namespace AudioProtheses.Tests
             float[] b2 = new float[48000 * 2];
             for (int i = 0; i < b2.Length; i++) b2[i] = 0.25f;
             c.Process(b2, b2.Length);
+            double boundary = Math.Max(Math.Abs(b2[0] - b[b.Length - 2]), Math.Abs(b2[1] - b[b.Length - 1]));
+            Check.True(boundary <= 3e-4, "saut à la frontière " + boundary);
             Check.True(MaxStep(b2, 2) <= 3e-4, "pas max " + MaxStep(b2, 2));
             Check.Near(b2[b2.Length - 1], 0.25, 1e-6, "retour au signal d'entrée");
         }
