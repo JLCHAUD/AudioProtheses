@@ -1,0 +1,8 @@
+# Fins de ligne : LF dans le dépôt, quel que soit l'éditeur (évite les faux diffs CRLF sous Windows)
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.docx binary
+*.pdf binary

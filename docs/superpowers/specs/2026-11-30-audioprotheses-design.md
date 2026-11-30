@@ -1,0 +1,165 @@
+# AudioProtheses — design (étape 1, cadrage de l'étape 2)
+
+Date : 2026-11-30 · Statut : à valider par Jean-Luc
+
+## 1. Intention
+
+Jean-Luc porte des prothèses auditives reliées en **Bluetooth direct** à son **PC professionnel**. Le son qui leur arrive (Teams, vidéos, navigateur) manque de corps et n'est pas réglable. Il veut une application qui **capte tout le son du PC, le corrige (égaliseur complet, compression) et l'envoie vers les prothèses**, avec une interface agréable, inspirée de l'app du Microsoft Store « Equalizer & Surround SoundFx » (qu'il ne peut pas utiliser : elle repose sur le pilote Equalizer APO).
+
+Le succès : il lance sa session, l'app est déjà là (icône près de l'horloge), il entend Teams mieux qu'avant et ajuste en deux clics.
+
+## 2. Contraintes établies (vérifiées sur le PC pro)
+
+| Fait | Conséquence |
+|---|---|
+| Pas de droits administrateur | Aucun pilote, aucun câble audio virtuel, aucune installation système |
+| Micro bloqué dans Chrome **et** Edge par l'entreprise | Piste « page web » abandonnée (sans accès micro, le navigateur ne peut pas choisir la sortie) |
+| PowerShell en `FullLanguage`, stratégie machine `RemoteSigned` | On livre des `.ps1` + du C# compilé au lancement par `Add-Type`. Les fichiers copiés depuis un mail / OneDrive doivent être débloqués (`Unblock-File`) |
+| Prototype `spike/passe-son.ps1` testé sur le PC pro | La capture « loopback » WASAPI de la sortie par défaut **continue de fonctionner quand les haut-parleurs du PC sont coupés** ; l'envoi vers les prothèses Bluetooth marche ; graves et volume réagissent |
+| Prothèses : petits transducteurs | Les graves sous ~250 Hz restent peu audibles quoi qu'on fasse ; l'égaliseur sert surtout entre 250 Hz et 4 kHz |
+| Bluetooth : si Teams utilise le micro des prothèses, Windows passe en mode « mains libres » (son bande étroite) | Teams doit utiliser micro et haut-parleur **du PC** ; l'app le rappelle |
+
+**Montage d'utilisation** (validé) : sortie par défaut de Windows = haut-parleurs du PC, **son coupé** ; Teams → haut-parleur et micro du PC ; l'app capte la sortie par défaut et joue vers les prothèses.
+
+Contraintes techniques qui en découlent :
+- **Windows PowerShell 5.1** (présent sur tout Windows 11) → `Add-Type` compile en **C# 5** : pas de `$"..."`, `?.`, `nameof`, membres `=>`, `out var`. API **.NET Framework 4.x** uniquement.
+- **Aucune dépendance externe** (règle du socle) : pas de NuGet, pas de DLL tierce. WinForms, System.Drawing, WASAPI par interop COM, FFT écrite à la main.
+- Scripts `.ps1` en UTF-8 **avec BOM**. Identifiants en anglais, textes de l'interface en français.
+
+## 3. Buts, non-buts, anti-buts
+
+**Buts (étape 1)**
+1. Moteur audio robuste : capture loopback de la sortie par défaut → traitement → sortie prothèses choisie et mémorisée.
+2. Égaliseur graphique **31 bandes** (tiers d'octave ISO, 20 Hz – 20 kHz) + **vue simplifiée 10 bandes** (une par octave).
+3. **Compresseur** réglable + **limiteur** de sécurité toujours actif.
+4. **Préréglages** : quelques préréglages fournis + préréglages personnels (enregistrer, renommer, supprimer).
+5. **Spectre en direct** affiché derrière la courbe de l'égaliseur.
+6. Bouton **son brut / traité** pour comparer.
+7. **Icône près de l'horloge**, **démarrage automatique** à l'ouverture de session, fermer la fenêtre = réduire.
+8. Reprise automatique après **coupure Bluetooth**, et **protection anti-larsen**.
+
+**Non-buts** : surround / HRTF, correction de casque, traitement du micro, installeur, mise à jour automatique, signature de code. **Réglage par application = étape 2** (§ 8).
+
+**Anti-buts** (même si « ça marche », c'est un échec) :
+- **Un éclat sonore dans les prothèses.** Le signal **envoyé par l'app** ne dépasse jamais −1 dBFS (la conversion de format de Windows peut ajouter un léger dépassement, et le volume Windows de la sortie prothèses reste hors de notre contrôle) ; tout changement de gain (préréglage, volume, brut/traité, reprise après coupure) est rampé (≥ 30 ms) ; au démarrage, le volume part du dernier réglage, jamais d'un gain par défaut supérieur.
+- **Perdre le son sans le savoir.** Si le moteur s'arrête ou attend les prothèses, l'icône et la fenêtre le montrent, avec une notification.
+- **Un décalage gênant avec l'image** : latence ajoutée visée ≤ 60 ms, jamais plus de ~100 ms.
+- Tout ce qui demanderait un droit administrateur ou une installation.
+
+## 4. Approches envisagées (choix de Jean-Luc : A)
+
+| | Approche | Pour | Contre |
+|---|---|---|---|
+| **A ✔** | Fenêtre **WinForms dessinée à la main** (thème sombre), moteur C# de `passe-son.ps1` | Une seule techno, icône de notification native, sûre sur le PC pro | Chaque élément visuel est à dessiner |
+| B | Fenêtre WPF | Effets visuels plus simples | Plus lourd depuis PowerShell, WinForms quand même pour l'icône |
+| C | Page HTML du premier prototype comme panneau de réglage, reliée au moteur en local | Réutilise l'existant | Onglet de navigateur ouvert en permanence, communication locale peut-être bloquée |
+
+Écartés plus tôt : Equalizer APO / câble virtuel (pilote, admin), page web seule (micro bloqué), Python (installation).
+
+## 5. Architecture
+
+```
+AudioProtheses/
+  AudioProtheses.ps1        lanceur : compile src\*.cs (Add-Type -Path, réf. System.Windows.Forms, System.Drawing), instance unique, Application.Run
+  Install.ps1               débloque les fichiers, crée/retire le raccourci de démarrage (dossier Startup de l'utilisateur) et un raccourci Bureau
+  src/
+    Interop/                interfaces COM WASAPI (reprises du spike)
+    Audio/AudioEngine.cs    threads, capture, sortie, anneau, dérive d'horloge, surveillance des périphériques
+    Dsp/                    Biquad, GraphicEq31, Compressor, Limiter, GainRamp, Fft, SpectrumTap
+    Settings/               réglages et préréglages (fichiers texte)
+    Ui/                     MainForm, contrôles dessinés (EqGraph, BandSlider, Knob/Slider, Meter), TrayIcon, Theme
+    SelfTests.cs            tests sans matériel audio, appelés par scripts\verify.ps1
+  scripts/verify.ps1        compile + lance SelfTests ; code de sortie ≠ 0 si échec
+  spike/                    prototypes jetables (référence, pas de code partagé)
+```
+
+Lancement : `conhost.exe powershell.exe -NoProfile -WindowStyle Hidden -File AudioProtheses.ps1`. Passer par `conhost.exe` force la console classique : avec Windows Terminal comme terminal par défaut (cas courant sur Windows 11), `-WindowStyle Hidden` ne cache pas la fenêtre, et la fermer tuerait l'app. Le raccourci force `powershell.exe` (5.1), pas `pwsh`. (Décision du constructeur, suite relecture.)
+
+### 5.1 Moteur audio
+
+- **Capture** : `IAudioClient` en mode partagé, `AUDCLNT_STREAMFLAGS_LOOPBACK`, sur la sortie par défaut (rôle console), format de mixage (float 32 attendu ; autre format → erreur claire).
+- **Sortie** : périphérique choisi par son **ID** (mémorisé avec son nom), `AUTOCONVERTPCM | SRC_DEFAULT_QUALITY` avec le format de la capture.
+- **Boucle** : thread dédié priorité haute, **pilotée par événement** côté sortie (`AUDCLNT_STREAMFLAGS_EVENTCALLBACK` sur le client de sortie : Windows réveille le thread à chaque période, ~10 ms) ; à chaque réveil, on vide la capture puis on remplit la sortie. **Pas de sondage à 2 ms comme le spike** : Windows 11 cesse d'honorer `timeBeginPeriod` quand les fenêtres du processus sont réduites ou cachées, ce qui est le cas normal d'une app dans la zone de notification. Par sécurité, le processus demande aussi `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` (`SetProcessInformation`). Inscription MMCSS « Pro Audio » via `avrt.dll` si elle réussit (sans admin).
+- **Atténuation pendant les appels** : par défaut, Windows baisse « les autres sons » de 80 % pendant un appel Teams, ce qui toucherait notre flux vers les prothèses (qui porte justement la voix de Teams). Le flux de sortie s'en exclut (`IAudioSessionControl2::SetDuckingPreference(true)`, documenté, sans admin).
+- **Latence et dérive** (avec le spike, Jean-Luc n'a pas noté de décalage gênant image/son : on garde ces valeurs) : réserve visée 25 ms dans le tampon de sortie, anneau plafonné à 50 ms (au-delà : on saute vers 12 ms). Quand Windows n'envoie rien (silence), on comble par du silence. Compteurs exposés (sauts, silences comblés) pour le diagnostic.
+- **Surveillance** (sondage toutes les 1 s, plus simple et plus robuste que les notifications COM) :
+  - prothèses absentes ou `AUDCLNT_E_DEVICE_INVALIDATED` → état **« En attente des prothèses »**, nouvelle tentative toutes les 2 s, reprise avec rampe ;
+  - sortie par défaut de Windows changée → la capture est rouverte sur la nouvelle sortie par défaut ;
+  - **sortie par défaut = prothèses** (Windows le fait souvent à la connexion Bluetooth) → **pause immédiate**, puis, si l'option « Remettre automatiquement les haut-parleurs du PC en sortie par défaut » est cochée (**cochée par défaut**, choix de Jean-Luc), l'app remet en sortie par défaut la **dernière sortie par défaut qui n'était pas les prothèses** (mémorisée dans les réglages ; à défaut, la première sortie active qui n'est pas les prothèses), pour les rôles console, multimédia et communications, puis reprend. Cela passe par l'interface non documentée `IPolicyConfig::SetDefaultEndpoint` (sans admin, utilisée par des outils courants de bascule audio). Si l'option est décochée ou si l'appel échoue : état **« Larsen évité »**, notification et explication (« Mets les haut-parleurs du PC en sortie par défaut ») ;
+  - nom de la sortie choisie contenant « Hands-Free » / « mains libres » → avertissement (mode Bluetooth téléphone). Sans effet si les prothèses n'exposent qu'une seule sortie (LE Audio) : le contrôle est sans risque et reste.
+- **États** exposés à l'interface : `Running`, `WaitingForDevice`, `LoopPrevented`, `Error(message)`, `Stopped`.
+- **Prévoir l'étape 2** : la chaîne de traitement est une instance (`ProcessingChain`) ; le moteur doit pouvoir mélanger plusieurs couples « source + chaîne » plus tard sans tout réécrire.
+
+### 5.2 Traitement (par canal, en double précision, lié en stéréo pour la dynamique)
+
+Ordre : **pré-gain → égaliseur 31 bandes → compresseur → volume → limiteur**. « Son brut » court-circuite tout sauf le limiteur, avec rampe.
+
+- **Égaliseur** : 31 filtres en cloche (RBJ « peaking »), centres ISO 1/3 d'octave (20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1k, 1.25k, 1.6k, 2k, 2.5k, 3.15k, 4k, 5k, 6.3k, 8k, 10k, 12.5k, 16k, 20k), Q ≈ 4,3, gain −15 … +15 dB par bande. Bandes ≥ fréquence de Nyquist ignorées. La courbe affichée est la **réponse réelle** calculée à partir des filtres (les bandes voisines se cumulent).
+- **Vue 10 bandes** (31.5 Hz … 16 kHz) : chaque curseur pilote les 3 bandes de son octave ensemble ; il affiche leur moyenne ; le bouger applique le même décalage aux 3. Les deux vues éditent les mêmes 31 valeurs.
+- **Compresseur** : descendant, détection crête lissée, liaison stéréo. Réglages : seuil (−60…0 dB), taux (1:1…20:1), attaque (1…200 ms), relâchement (20…1000 ms), genou (0…12 dB), gain de compensation (0…24 dB), marche/arrêt. Indicateur de réduction de gain.
+- **Limiteur** : plafond −1 dBFS fixe, attaque immédiate, relâchement ~150 ms, écrêtage dur à ±1 en dernier recours. Toujours actif. Indicateur quand il travaille de façon soutenue.
+- **Changement de paramètres** : coefficients recalculés par bloc, gains rampés ; pas de clic audible en déplaçant un curseur.
+
+### 5.3 Spectre
+
+FFT maison (radix-2, 4096 points, fenêtre de Hann) sur le **signal de sortie** (ce qui part vers les prothèses), lissée en tiers d'octave, rafraîchie ~25 fois/s. Le moteur dépose les échantillons dans un anneau dédié ; l'interface lit sans bloquer le thread audio.
+
+### 5.4 Réglages et préréglages
+
+- Dossier : `%APPDATA%\AudioProtheses\`. `settings.ini` (sortie choisie : ID + nom, préréglage courant, compresseur, volume, vue 10/31, position de fenêtre, démarrage auto) ; `presets\<nom>.ini` pour les préréglages personnels.
+- Format texte `clé=valeur` (31 gains séparés par des `;`), écrit par l'app, lisible à la main. Écriture atomique (fichier temporaire puis remplacement).
+- Préréglages fournis, non modifiables : **Plat**, **Graves +**, **Voix claire**, **Teams** (voix : coupe sous 100 Hz, léger renfort 1–4 kHz, compression douce). Valeurs exactes laissées au constructeur, à affiner avec Jean-Luc.
+- Toute modification des curseurs fait passer le préréglage en « (modifié) » ; « Enregistrer » / « Enregistrer sous… » / « Renommer » / « Supprimer ».
+
+### 5.5 Interface
+
+Fenêtre unique ~1100 × 680, redimensionnable, **thème sombre**, une couleur d'accent, textes ≥ 11 pt, contraste élevé. Mise en page dans l'esprit de l'app du Store (captures à venir de Jean-Luc ; on s'en inspire, on ne la copie pas : ni nom, ni logo, ni éléments graphiques).
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│ ● Actif → Prothèses (Phonak…)   [Sortie ▾]   [Préréglage ▾] [Enregistrer]│
+│                                               [ Brut | Traité ]   [⚙]   │
+├──────────────────────────────────────────────────────────────────────────┤
+│  +15 ┤        spectre (gris) + courbe EQ (accent)                        │
+│    0 ┤──────────────────────────────────────────────────────────────    │
+│  -15 ┤ 20   50  100  200  500  1k   2k   5k  10k  20k                    │
+├──────────────────────────────────────────────────────────────────────────┤
+│ [31 bandes | 10 bandes]   ▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮▮  [Remettre à plat]│
+├───────────────────────────────┬──────────────────────────────────────────┤
+│ COMPRESSEUR  [on]             │ NIVEAUX  Entrée ▬▬▬▬   Sortie ▬▬▬▬       │
+│ Seuil  Taux  Attaque  Relâch. │ Pré-gain ─○─   Volume ─○─                │
+│ Genou  Compensation  Réduc. ▮ │ Limiteur : repos / travaille             │
+└───────────────────────────────┴──────────────────────────────────────────┘
+```
+
+- Curseurs des bandes : glisser, molette (±0,5 dB), double-clic = 0, valeur affichée au survol. Clic-glisser possible directement sur la courbe en vue 10 bandes (au choix du constructeur).
+- **Icône près de l'horloge** : couleur selon l'état (actif / attente / pause-larsen / erreur) ; double-clic = ouvrir ; menu : Ouvrir, Brut/Traité, Préréglages ▸, Quitter. Notification (bulle) au passage en attente, en pause larsen, en erreur et au retour à l'état actif.
+- Fermer la fenêtre = la réduire dans l'icône. « Quitter » arrête le moteur.
+- **⚙ Paramètres** : démarrage automatique (case à cocher → crée/retire le raccourci dans `shell:startup`), « Remettre automatiquement les haut-parleurs du PC en sortie par défaut » (cochée par défaut), rappel du montage (haut-parleurs du PC en sortie par défaut et coupés ; Teams sur micro et haut-parleur du PC), diagnostic copiable (formats, latences, compteurs, version Windows).
+- **Instance unique** (mutex nommé) : un second lancement ramène la fenêtre existante au premier plan.
+
+## 6. Vérification
+
+- `scripts\verify.ps1` : compile `src\*.cs` exactement comme le lanceur, puis exécute `SelfTests` ; code de sortie 0 seulement si tout passe. Tests **sans matériel audio** :
+  - égaliseur plat = signal inchangé (à 1e-6 près) ; réponse d'une bande à sa fréquence centrale ≈ gain demandé (±0,5 dB) ;
+  - vue 10 bandes ↔ 31 bandes cohérentes ;
+  - compresseur : courbe statique conforme (seuil, taux, genou) ;
+  - limiteur : bruit aléatoire à +20 dB → aucun échantillon au-delà de −1 dBFS (après le régime transitoire d'attaque nulle : jamais) ;
+  - rampes : un changement de gain n'introduit pas de saut d'échantillon > seuil ;
+  - FFT : sinus pur → pic dans le bon tiers d'octave ;
+  - réglages et préréglages : écriture puis relecture identiques, fichier corrompu → valeurs par défaut sans plantage ;
+  - anneau / dérive : simulation capture plus rapide/plus lente que la sortie → latence bornée.
+- **Sur le PC de développement** (une seule sortie : Realtek) : mode test du moteur qui renvoie vers la même sortie à −100 dB (comme le spike) ou jette le signal ; vérifie capture, compteurs, absence d'exception.
+- **Recette sur le PC pro par Jean-Luc** (liste fournie) : son dans les prothèses ; haut-parleurs coupés ; **vrai appel Teams** (la voix ne baisse pas quand l'appel démarre) ; fenêtre réduite pendant 10 minutes sans craquement ; coupure puis retour du Bluetooth ; bascule de la sortie par défaut sur les prothèses → l'app remet les haut-parleurs et repart (option cochée) ou se met en pause larsen (option décochée) ; démarrage auto après redémarrage ; préréglages ; décalage image/son acceptable sur une vidéo.
+
+## 7. Livraison sur le PC pro
+
+Copie du dossier (OneDrive ou clé USB ; la messagerie bloque probablement les `.ps1` — Jean-Luc a dû renommer le spike en `.pdf` pour le transférer ; prévoir un `.zip` du dossier) → `Get-ChildItem -Recurse | Unblock-File` → `Install.ps1` (fait le déblocage, crée les raccourcis, propose le démarrage auto). Aucune écriture hors `%APPDATA%\AudioProtheses`, du dossier de l'app et des dossiers Démarrage/Bureau de l'utilisateur.
+
+## 8. Étape 2 — réglage par application (cadrage seulement)
+
+Windows 10 build 20348+ / Windows 11 permet de capter le son d'**un processus et de ses enfants** sans pilote (`ActivateAudioInterfaceAsync` + `AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS`, modes *inclure* / *exclure*). Idée : un flux « Teams » (inclure l'arbre de Teams) et un flux « tout le reste » (exclure Teams), chacun avec sa chaîne et son préréglage, mélangés avant le limiteur. À concevoir à part une fois l'étape 1 utilisée au quotidien. L'étape 1 doit seulement ne pas l'empêcher (§ 5.1, `ProcessingChain`).
+
+## 9. Laissé au constructeur
+
+Valeurs exactes des préréglages fournis ; dessin détaillé des contrôles et couleurs (dans le cadre du § 5.5) ; découpage fin des fichiers C# ; détails de la FFT et du lissage du spectre ; mise en cache éventuelle de la compilation (seulement si le lancement dépasse ~5 s, et sans DLL hors du dossier de l'app).

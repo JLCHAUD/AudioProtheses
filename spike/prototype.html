@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype — Égaliseur prothèses</title>
+<!-- PROTOTYPE JETABLE (spike) : sert à vérifier la faisabilité sur le PC pro. Pas de tests, pas de finition. -->
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1b1f24; --muted:#5b6470; --accent:#0b62d6;
+          --ok:#1a7f37; --warn:#a15c00; --bad:#c62828; --line:#d8dde3; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:17px/1.45 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:14px 24px; background:#fff; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:22px; }
+  header p { margin:2px 0 0; color:var(--muted); font-size:15px; }
+  main { max-width:1100px; margin:0 auto; padding:18px 24px 40px; display:grid; grid-template-columns:minmax(0, 1fr); gap:16px; }
+  @media (max-width:500px) { main { padding:12px 8px 30px; } section { padding:12px; } .ctrl { grid-template-columns:1fr 60px; } .ctrl input { grid-column:1 / -1; grid-row:2; } .eq { gap:2px; } .band { min-width:0; } .band input { width:22px; } .band label { font-size:12px; } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 20px; }
+  h2 { margin:0 0 10px; font-size:18px; }
+  ol { margin:0; padding-left:22px; } li { margin:3px 0; }
+  button { font:inherit; padding:10px 16px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button[aria-pressed="true"] { background:var(--ink); color:#fff; border-color:var(--ink); }
+  select { font:inherit; padding:8px; border-radius:8px; border:1px solid var(--line); width:340px; max-width:100%; }
+  .grid2 > section { min-width:0; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .msg { margin-top:8px; font-size:15px; }
+  .msg.ok { color:var(--ok); } .msg.warn { color:var(--warn); } .msg.bad { color:var(--bad); font-weight:600; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:820px) { .grid2 { grid-template-columns:1fr; } }
+  .meter { display:grid; grid-template-columns:110px 1fr 80px; gap:10px; align-items:center; margin:6px 0; font-size:15px; }
+  .bar { height:16px; background:#e6e9ed; border-radius:4px; overflow:hidden; }
+  .fill { height:100%; width:0; background:linear-gradient(90deg, #2e9e4f 0 70%, #d8a200 70% 90%, #c62828 90%); }
+  .val { text-align:right; font-variant-numeric:tabular-nums; }
+  .big { font-size:20px; font-weight:600; }
+  .eq { display:flex; gap:6px; justify-content:space-between; margin-top:6px; }
+  .band { display:flex; flex-direction:column; align-items:center; gap:4px; flex:1; }
+  .band input { writing-mode:vertical-lr; direction:rtl; height:170px; width:32px; }
+  .band output { font-variant-numeric:tabular-nums; font-size:15px; min-width:4ch; text-align:center; }
+  .band label { font-size:14px; color:var(--muted); }
+  canvas { width:100%; height:150px; display:block; background:#fafbfc; border:1px solid var(--line); border-radius:6px; margin-top:10px; }
+  .ctrl { display:grid; grid-template-columns:minmax(110px, 190px) minmax(80px, 1fr) 70px; gap:10px; align-items:center; margin:6px 0; font-size:15px; }
+  .ctrl output { text-align:right; font-variant-numeric:tabular-nums; }
+  input[type=range] { accent-color:var(--accent); }
+  .hint { color:var(--muted); font-size:14px; }
+  details pre { white-space:pre-wrap; font-size:13px; background:#f4f5f7; padding:10px; border-radius:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Égaliseur prothèses — prototype</h1>
+  <p>Capte le son du PC, le corrige (graves, compression) et l'envoie vers les prothèses Bluetooth. Rien à installer.</p>
+</header>
+<main>
+
+<section>
+  <h2>Avant de commencer</h2>
+  <ol>
+    <li>Jumelle les prothèses. Dans Windows, mets <b>les haut-parleurs du PC</b> comme sortie par défaut (pas les prothèses).</li>
+    <li>Dans Teams : Paramètres › Périphériques › Haut-parleur = <b>haut-parleurs du PC</b>, Micro = <b>micro du PC</b>.</li>
+    <li>Ci-dessous, choisis la sortie <b>prothèses</b>, puis clique « Bruit de test » : tu dois l'entendre dans les prothèses.</li>
+    <li>Clique « Capturer le son du PC » → onglet <b>Écran entier</b> → coche <b>« Partager aussi l'audio du système »</b> → Partager.</li>
+  </ol>
+</section>
+
+<div class="grid2">
+  <section>
+    <h2>1. Sortie (vers les prothèses)</h2>
+    <div class="row">
+      <select id="sink" aria-label="Sortie audio"></select>
+      <button id="btnLabels">Afficher les noms des sorties</button>
+    </div>
+    <div class="hint">Les noms n'apparaissent qu'après une autorisation micro (refermée aussitôt). Choisis le <b>micro du PC</b> dans la demande, pas celui des prothèses.</div>
+    <div id="permMsg" class="msg"></div>
+    <div id="sinkMsg" class="msg"></div>
+    <div id="loopWarn" class="msg bad" hidden>La sortie choisie est la sortie par défaut, celle qui est captée : risque d'écho ou de larsen. Choisis les prothèses.</div>
+  </section>
+
+  <section>
+    <h2>2. Source</h2>
+    <div class="row">
+      <button id="btnCapture" class="primary">Capturer le son du PC</button>
+      <button id="btnNoise">Bruit de test</button>
+      <button id="btnStop">Arrêter</button>
+    </div>
+    <div class="msg">Source : <b id="srcName">aucune</b> — <span id="sigState" class="big">—</span></div>
+    <div id="srcMsg" class="msg"></div>
+  </section>
+</div>
+
+<section>
+  <h2>3. Niveaux</h2>
+  <div class="meter" id="mIn"><span>Entrée</span><div class="bar"><div class="fill"></div></div><span class="val">—</span></div>
+  <div class="meter" id="mOut"><span>Sortie</span><div class="bar"><div class="fill"></div></div><span class="val">—</span></div>
+  <div class="row" style="margin-top:6px">
+    <button id="btnBypass" aria-pressed="false">Comparer avec le son brut</button>
+    <span class="hint">Compression : <b id="gr">0 dB</b> · Latence de sortie : <b id="lat">—</b> (capture non comptée)</span>
+  </div>
+  <div id="limMsg" class="msg warn" hidden>Trop fort : le limiteur de sécurité travaille. Baisse le pré-gain ou le volume de sortie.</div>
+  <div id="levels"></div>
+</section>
+
+<section>
+  <h2>4. Égaliseur</h2>
+  <div class="row" id="presets"></div>
+  <div class="eq" id="eq"></div>
+  <div class="hint">Double-clic sur un curseur = remise à 0.</div>
+  <canvas id="curve"></canvas>
+</section>
+
+<section>
+  <h2>5. Compresseur</h2>
+  <div class="row"><button id="btnComp" aria-pressed="true">Compresseur activé</button>
+    <span class="hint">Rapproche les sons faibles et les sons forts : les voix basses remontent, les éclats sont tenus.</span></div>
+  <div id="comp"></div>
+</section>
+
+<section>
+  <h2>Les tests à faire sur le PC pro</h2>
+  <ol>
+    <li><b>Capture autorisée ?</b> Après « Capturer le son du PC », l'indicateur passe à « Son reçu ✔ » quand une vidéo joue. Si la fenêtre de choix ne s'ouvre pas ou s'il n'y a pas la case « audio du système » : bloqué par l'entreprise.</li>
+    <li><b>Haut-parleurs coupés ?</b> Coupe le son du PC (touche muet ou volume 0). L'indicateur doit rester sur « Son reçu ✔ » et tu dois toujours entendre dans les prothèses.</li>
+    <li><b>Les graves aident ?</b> Préréglage « Graves + », puis « Comparer avec le son brut » plusieurs fois, sur une voix dans Teams.</li>
+    <li><b>Décalage ?</b> Sur une vidéo où quelqu'un parle : le son arrive-t-il trop tard par rapport aux lèvres ?</li>
+  </ol>
+</section>
+
+<details>
+  <summary>Diagnostic (à copier si quelque chose ne marche pas)</summary>
+  <button id="btnCopyDiag">Copier le diagnostic</button> <span id="copyMsg" class="hint"></span>
+  <pre id="diag"></pre>
+</details>
+
+</main>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+
+// ---------- Réglages ----------
+const BANDS = [
+  { f: 63,   type: 'lowshelf',  label: '63' },
+  { f: 125,  type: 'peaking',   label: '125' },
+  { f: 250,  type: 'peaking',   label: '250' },
+  { f: 500,  type: 'peaking',   label: '500' },
+  { f: 1000, type: 'peaking',   label: '1k' },
+  { f: 2000, type: 'peaking',   label: '2k' },
+  { f: 4000, type: 'peaking',   label: '4k' },
+  { f: 8000, type: 'highshelf', label: '8k' },
+];
+const Q = 1.4; // ~1 octave
+const PRESETS = {
+  'Plat':        [0, 0, 0, 0, 0, 0, 0, 0],
+  'Graves +':    [9, 8, 5, 2, 0, 0, 0, 0],
+  'Graves ++':   [12, 11, 8, 4, 0, 0, 0, 0],
+  'Voix claire': [3, 4, 2, 0, 2, 4, 3, 0],
+};
+const DEFAULTS = { gains: [0,0,0,0,0,0,0,0], pre: 0, compOn: true, thr: -24, ratio: 3, att: 10, rel: 250, makeup: 0, out: 0, sinkId: '' };
+const KEY = 'audioprotheses-spike-v1';
+let S = load();
+function load() {
+  try { const s = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || '{}')); s.gains = (s.gains || []).slice(0, 8); while (s.gains.length < 8) s.gains.push(0); return s; }
+  catch { return structuredClone(DEFAULTS); }
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} }
+const db2g = db => Math.pow(10, db / 20);
+function msg(id, text, cls) { const el = $('#' + id); el.textContent = text || ''; el.className = 'msg ' + (cls || ''); }
+
+// ---------- Moteur audio ----------
+let ctx = null, N = null, current = null, bypass = false, lastTrackSettings = null;
+
+function ensureCtx() {
+  if (ctx) return;
+  ctx = new AudioContext({ latencyHint: 'interactive' });
+  N = {};
+  N.input = ctx.createGain();
+  N.inMeter = ctx.createAnalyser(); N.inMeter.fftSize = 2048;
+  N.pre = ctx.createGain();
+  N.eq = BANDS.map(b => { const f = ctx.createBiquadFilter(); f.type = b.type; f.frequency.value = b.f; f.Q.value = Q; return f; });
+  N.comp = ctx.createDynamicsCompressor(); N.comp.knee.value = 6;
+  N.makeup = ctx.createGain();
+  N.wet = ctx.createGain();
+  N.dry = ctx.createGain();
+  N.out = ctx.createGain();
+  N.limiter = ctx.createDynamicsCompressor();
+  N.limiter.threshold.value = -1; N.limiter.knee.value = 0; N.limiter.ratio.value = 20;
+  N.limiter.attack.value = 0.002; N.limiter.release.value = 0.1;
+  N.outMeter = ctx.createAnalyser(); N.outMeter.fftSize = 2048;
+
+  N.input.connect(N.inMeter);
+  N.input.connect(N.pre);
+  let prev = N.pre; for (const f of N.eq) { prev.connect(f); prev = f; }
+  prev.connect(N.comp); N.comp.connect(N.makeup); N.makeup.connect(N.wet); N.wet.connect(N.out);
+  N.input.connect(N.dry); N.dry.connect(N.out);
+  N.out.connect(N.limiter); N.limiter.connect(N.outMeter); N.outMeter.connect(ctx.destination);
+
+  applyAll(true);
+  applySink();
+  updateDiag();
+}
+
+function applyAll(init) {
+  drawCurve();
+  if (!ctx) return;
+  // init : valeurs posées d'un coup (sinon le gain part de 1 et le limiteur s'emballe au démarrage)
+  const t = ctx.currentTime, k = init ? 0 : 0.02;
+  N.eq.forEach((f, i) => f.gain.setTargetAtTime(S.gains[i], t, k));
+  N.pre.gain.setTargetAtTime(db2g(S.pre), t, k);
+  N.comp.threshold.setTargetAtTime(S.compOn ? S.thr : 0, t, k);
+  N.comp.ratio.setTargetAtTime(S.compOn ? S.ratio : 1, t, k);
+  N.comp.attack.setTargetAtTime(S.att / 1000, t, k);
+  N.comp.release.setTargetAtTime(S.rel / 1000, t, k);
+  N.makeup.gain.setTargetAtTime(db2g(S.compOn ? S.makeup : 0), t, k);
+  N.wet.gain.setTargetAtTime(bypass ? 0 : 1, t, k);
+  N.dry.gain.setTargetAtTime(bypass ? 1 : 0, t, k);
+  N.out.gain.setTargetAtTime(db2g(S.out), t, k);
+}
+
+// ---------- Sortie ----------
+const isDefaultSink = id => !id || id === 'default' || id === 'communications';
+function sinkLabel() { const o = $('#sink').selectedOptions[0]; return o ? o.textContent : 'par défaut'; }
+function warnLoop() { $('#loopWarn').hidden = !(isDefaultSink(S.sinkId) && current && current.kind === 'capture'); }
+
+async function applySink() {
+  warnLoop();
+  if (!ctx) return;
+  if (typeof ctx.setSinkId !== 'function') { msg('sinkMsg', 'Ce navigateur ne sait pas choisir la sortie audio (setSinkId absent). Mets Edge à jour.', 'bad'); return; }
+  try { await ctx.setSinkId(isDefaultSink(S.sinkId) ? '' : S.sinkId); msg('sinkMsg', 'Sortie active : ' + sinkLabel(), 'ok'); }
+  catch (e) { msg('sinkMsg', 'Impossible d’utiliser cette sortie : ' + e.name + ' — ' + e.message, 'bad'); }
+  updateDiag();
+}
+
+let permError = null, lastDevices = [];
+async function listOutputs(askPermission) {
+  if (askPermission) {
+    permError = null;
+    msg('permMsg', 'Demande d’accès au micro en cours…', '');
+    try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(t => t.stop()); }
+    catch (e) { permError = e; }
+  }
+  lastDevices = await navigator.mediaDevices.enumerateDevices();
+  const devs = lastDevices.filter(d => d.kind === 'audiooutput');
+  const sel = $('#sink'); sel.innerHTML = '';
+  let named = 0;
+  devs.forEach((d, i) => {
+    const o = document.createElement('option');
+    o.value = d.deviceId;
+    o.textContent = d.label || (isDefaultSink(d.deviceId) ? 'Sortie par défaut' : 'Sortie ' + (i + 1) + ' (nom masqué)');
+    if (d.label) named++;
+    sel.appendChild(o);
+  });
+  if (!devs.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Sortie par défaut'; sel.appendChild(o); }
+  if ([...sel.options].some(o => o.value === S.sinkId)) sel.value = S.sinkId; else { S.sinkId = sel.value; }
+  if (permError) msg('permMsg', 'Le navigateur a refusé l’accès au micro (' + permError.name + (permError.message ? ' : ' + permError.message : '') + '). Sans cet accès, il ne montre pas les sorties. Regarde les paramètres du site (icône à gauche de l’adresse) ; s’ils sont déjà sur « Autoriser », l’entreprise bloque le micro dans ce navigateur : essaye Edge.', 'bad');
+  else if (!named) msg('permMsg', 'Noms des sorties masqués : clique « Afficher les noms des sorties ».', 'warn');
+  else if (devs.length < 2) msg('permMsg', 'Accès accordé, mais une seule sortie visible. Copie le diagnostic en bas de page.', 'bad');
+  else msg('permMsg', devs.length + ' sorties trouvées : choisis les prothèses dans la liste.', 'ok');
+  applySink();
+  updateDiag();
+}
+
+// ---------- Sources ----------
+function srcText() { return !current ? 'aucune' : current.kind === 'capture' ? 'son du PC' : 'bruit de test'; }
+function stopSource() {
+  if (!current) return;
+  try { current.node.disconnect(); } catch {}
+  try { current.stop && current.stop(); } catch {}
+  current = null; $('#srcName').textContent = srcText(); warnLoop();
+}
+function setSource(node, stop, kind) {
+  stopSource();
+  node.connect(N.input);
+  current = { node, stop, kind };
+  $('#srcName').textContent = srcText(); warnLoop();
+}
+
+async function startCapture() {
+  ensureCtx(); ctx.resume();
+  msg('srcMsg', '');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { msg('srcMsg', 'Capture d’écran non disponible dans ce navigateur.', 'bad'); return; }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      systemAudio: 'include', selfBrowserSurface: 'exclude', surfaceSwitching: 'exclude', monitorTypeSurfaces: 'include',
+    });
+  } catch (e) {
+    if (e.name === 'NotAllowedError') msg('srcMsg', 'Partage annulé — ou interdit par l’entreprise si aucune fenêtre de choix ne s’est ouverte.', 'bad');
+    else msg('srcMsg', e.name + ' : ' + e.message, 'bad');
+    updateDiag(e); return;
+  }
+  const at = stream.getAudioTracks()[0];
+  if (!at) {
+    stream.getTracks().forEach(t => t.stop());
+    msg('srcMsg', 'Le partage n’a pas de son. Recommence : onglet « Écran entier », puis coche « Partager aussi l’audio du système ».', 'bad');
+    return;
+  }
+  const node = ctx.createMediaStreamSource(new MediaStream([at]));
+  setSource(node, () => stream.getTracks().forEach(t => t.stop()), 'capture');
+  stream.getTracks().forEach(t => t.addEventListener('ended', () => { if (current && current.node === node) stopSource(); }));
+  lastTrackSettings = at.getSettings();
+  await ctx.resume();
+  updateDiag();
+}
+
+function startNoise() {
+  ensureCtx(); ctx.resume();
+  const len = ctx.sampleRate * 4, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0; // bruit rose (Paul Kellet)
+  for (let i = 0; i < len; i++) {
+    const w = Math.random() * 2 - 1;
+    b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.96900 * b2 + w * 0.1538520;
+    b3 = 0.86650 * b3 + w * 0.3104856; b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+    d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11; b6 = w * 0.115926;
+  }
+  const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+  const g = ctx.createGain(); g.gain.value = 0.5;
+  src.connect(g); src.start();
+  setSource(g, () => src.stop(), 'bruit');
+}
+
+// ---------- Indicateurs ----------
+const tbuf = new Float32Array(2048);
+function peakDb(an) { an.getFloatTimeDomainData(tbuf); let p = 0; for (let i = 0; i < tbuf.length; i++) { const a = Math.abs(tbuf[i]); if (a > p) p = a; } return p > 0 ? 20 * Math.log10(p) : -Infinity; }
+function drawMeter(el, db) {
+  const pct = Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+  el.querySelector('.fill').style.width = pct + '%';
+  el.querySelector('.val').textContent = isFinite(db) && db > -90 ? db.toFixed(0) + ' dB' : 'silence';
+}
+let limUntil = 0, limFrames = 0;
+function meterLoop() {
+  if (ctx) {
+    const i = peakDb(N.inMeter), o = peakDb(N.outMeter);
+    drawMeter($('#mIn'), i); drawMeter($('#mOut'), o);
+    $('#gr').textContent = (N.comp.reduction || 0).toFixed(1) + ' dB';
+    // Alerte seulement si le limiteur travaille de façon soutenue (le compresseur de Web Audio a un sursaut au démarrage)
+    limFrames = (N.limiter.reduction || 0) < -1 && ctx.currentTime > 1 ? limFrames + 1 : 0;
+    if (limFrames >= 6) limUntil = performance.now() + 1500;
+    $('#limMsg').hidden = performance.now() > limUntil;
+    const s = $('#sigState');
+    if (!current) { s.textContent = '—'; s.style.color = ''; }
+    else if (i > -70) { s.textContent = 'Son reçu ✔'; s.style.color = 'var(--ok)'; }
+    else { s.textContent = 'Silence (rien ne joue, ou rien n’arrive)'; s.style.color = 'var(--warn)'; }
+    $('#lat').textContent = Math.round((ctx.baseLatency + (ctx.outputLatency || 0)) * 1000) + ' ms';
+  }
+  requestAnimationFrame(meterLoop);
+}
+
+// ---------- Courbe de l'égaliseur ----------
+const offline = new OfflineAudioContext(1, 1, 48000);
+const pf = BANDS.map(b => { const f = offline.createBiquadFilter(); f.type = b.type; f.frequency.value = b.f; f.Q.value = Q; return f; });
+const NP = 300, freqs = new Float32Array(NP);
+for (let i = 0; i < NP; i++) freqs[i] = 20 * Math.pow(1000, i / (NP - 1));
+function drawCurve() {
+  const cv = $('#curve'), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const lo = -15, hi = 20;
+  const x = f => Math.log(f / 20) / Math.log(1000) * W, y = db => H - (db - lo) / (hi - lo) * H;
+  g.font = '12px Segoe UI, sans-serif'; g.fillStyle = '#8a929c'; g.strokeStyle = '#e3e7eb'; g.lineWidth = 1;
+  for (const db of [-10, 0, 10, 20]) { g.beginPath(); g.moveTo(0, y(db)); g.lineTo(W, y(db)); g.stroke(); g.fillText((db > 0 ? '+' : '') + db + ' dB', 4, y(db) - 3); }
+  for (const b of BANDS) { g.beginPath(); g.moveTo(x(b.f), 0); g.lineTo(x(b.f), H); g.stroke(); g.fillText(b.label, x(b.f) + 3, H - 4); }
+  pf.forEach((f, i) => f.gain.value = S.gains[i]);
+  const tot = new Float32Array(NP).fill(S.pre), mag = new Float32Array(NP), ph = new Float32Array(NP);
+  for (const f of pf) { f.getFrequencyResponse(freqs, mag, ph); for (let i = 0; i < NP; i++) tot[i] += 20 * Math.log10(mag[i]); }
+  g.strokeStyle = '#0b62d6'; g.lineWidth = 2.5; g.beginPath();
+  for (let i = 0; i < NP; i++) { const px = x(freqs[i]), py = y(Math.max(lo, Math.min(hi, tot[i]))); i ? g.lineTo(px, py) : g.moveTo(px, py); }
+  g.stroke();
+}
+
+// ---------- Interface ----------
+function buildEq() {
+  const wrap = $('#eq');
+  BANDS.forEach((b, i) => {
+    const col = document.createElement('div'); col.className = 'band';
+    col.innerHTML = `<output></output><input type="range" min="-12" max="15" step="0.5" aria-label="${b.label} Hz"><label>${b.label} Hz</label>`;
+    const inp = col.querySelector('input'), out = col.querySelector('output');
+    const show = () => { out.textContent = (S.gains[i] > 0 ? '+' : '') + S.gains[i]; };
+    inp.value = S.gains[i]; show();
+    inp.addEventListener('input', () => { S.gains[i] = +inp.value; show(); applyAll(); save(); });
+    inp.addEventListener('dblclick', () => { S.gains[i] = 0; inp.value = 0; show(); applyAll(); save(); });
+    col.refresh = () => { inp.value = S.gains[i]; show(); };
+    wrap.appendChild(col);
+  });
+  const pw = $('#presets');
+  for (const [name, gains] of Object.entries(PRESETS)) {
+    const btn = document.createElement('button'); btn.textContent = name;
+    btn.addEventListener('click', () => { S.gains = gains.slice(); [...wrap.children].forEach(c => c.refresh()); applyAll(); save(); });
+    pw.appendChild(btn);
+  }
+}
+
+function slider(container, key, label, min, max, step, unit) {
+  const row = document.createElement('div'); row.className = 'ctrl';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><output></output>`;
+  const inp = row.querySelector('input'), out = row.querySelector('output');
+  const show = () => { out.textContent = S[key] + (unit === ':1' ? ' : 1' : ' ' + unit); };
+  inp.value = S[key]; show();
+  inp.addEventListener('input', () => { S[key] = +inp.value; show(); applyAll(); save(); });
+  $(container).appendChild(row);
+}
+
+async function updateDiag(err) {
+  let perm = '?';
+  try { perm = (await navigator.permissions.query({ name: 'microphone' })).state; } catch (e) { perm = 'inconnu (' + e.name + ')'; }
+  const kinds = { audioinput: 'micro', audiooutput: 'SORTIE', videoinput: 'caméra' };
+  const lines = [
+    'Navigateur : ' + navigator.userAgent,
+    'Adresse : ' + location.protocol + ' · Contexte sécurisé : ' + window.isSecureContext,
+    'Permission micro : ' + perm + (permError ? ' · erreur : ' + permError.name + ' — ' + permError.message : ''),
+    'Périphériques vus (' + lastDevices.length + ') :',
+    ...lastDevices.map(d => '  ' + (kinds[d.kind] || d.kind) + ' : ' + (d.label || '(nom masqué)') + ' [' + (d.deviceId ? d.deviceId.slice(0, 8) : 'sans id') + ']'),
+    'getDisplayMedia : ' + !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia),
+    'AudioContext.setSinkId : ' + (typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype),
+    'Fréquence audio : ' + (ctx ? ctx.sampleRate + ' Hz' : '—'),
+    'Latence base/sortie : ' + (ctx ? Math.round(ctx.baseLatency * 1000) + ' / ' + Math.round((ctx.outputLatency || 0) * 1000) + ' ms' : '—'),
+    'Piste captée : ' + (lastTrackSettings ? JSON.stringify(lastTrackSettings) : '—'),
+    'Sortie choisie : ' + sinkLabel(),
+  ];
+  if (err) lines.push('Dernière erreur : ' + err.name + ' — ' + err.message);
+  $('#diag').textContent = lines.join('\n');
+}
+
+buildEq();
+slider('#levels', 'pre', 'Pré-gain (avant égaliseur)', -24, 6, 0.5, 'dB');
+slider('#levels', 'out', 'Volume de sortie', -30, 12, 0.5, 'dB');
+slider('#comp', 'thr', 'Seuil', -60, 0, 1, 'dB');
+slider('#comp', 'ratio', 'Taux', 1, 20, 0.5, ':1');
+slider('#comp', 'att', 'Attaque', 1, 200, 1, 'ms');
+slider('#comp', 'rel', 'Relâchement', 20, 1000, 10, 'ms');
+slider('#comp', 'makeup', 'Gain après compression', 0, 20, 0.5, 'dB');
+
+const bComp = $('#btnComp');
+const showComp = () => { bComp.setAttribute('aria-pressed', S.compOn); bComp.textContent = S.compOn ? 'Compresseur activé' : 'Compresseur désactivé'; };
+showComp();
+bComp.addEventListener('click', () => { S.compOn = !S.compOn; showComp(); applyAll(); save(); });
+
+$('#btnBypass').addEventListener('click', e => { bypass = !bypass; e.currentTarget.setAttribute('aria-pressed', bypass); e.currentTarget.textContent = bypass ? 'Son brut (clique pour revenir)' : 'Comparer avec le son brut'; applyAll(); });
+$('#btnCapture').addEventListener('click', startCapture);
+$('#btnNoise').addEventListener('click', startNoise);
+$('#btnStop').addEventListener('click', stopSource);
+$('#btnLabels').addEventListener('click', () => listOutputs(true).catch(e => msg('permMsg', e.name + ' : ' + e.message, 'bad')));
+$('#btnCopyDiag').addEventListener('click', async () => {
+  await updateDiag();
+  try { await navigator.clipboard.writeText($('#diag').textContent); $('#copyMsg').textContent = 'Copié : colle-le dans la conversation.'; }
+  catch { const r = document.createRange(); r.selectNodeContents($('#diag')); getSelection().removeAllRanges(); getSelection().addRange(r); $('#copyMsg').textContent = 'Texte sélectionné : fais Ctrl+C.'; }
+});
+$('#sink').addEventListener('change', e => { S.sinkId = e.target.value; save(); applySink(); });
+if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', () => listOutputs(false));
+window.addEventListener('resize', drawCurve);
+
+listOutputs(false).catch(e => msg('sinkMsg', e.name + ' : ' + e.message, 'bad'));
+drawCurve();
+updateDiag();
+requestAnimationFrame(meterLoop);
+</script>
+</body>
+</html>
