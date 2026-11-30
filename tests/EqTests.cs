@@ -127,6 +127,34 @@ namespace AudioProtheses.Tests
             Check.Near(g[19], 0, 1e-12, "bande 19 inchangée");
         }
 
+        public static void ReactivatedBandHasNoStaleState()
+        {
+            GraphicEq eq = new GraphicEq(48000, 2);
+            double[] g = Zeros();
+            g[17] = 9;
+            eq.SetGains(g);
+            float[] sine = new float[9600];
+            for (int i = 0; i < 4800; i++)
+            {
+                float s = (float)(0.1 * Math.Sin(2 * Math.PI * 1000 * i / 48000.0));
+                sine[i * 2] = s;
+                sine[i * 2 + 1] = s;
+            }
+            eq.Process(sine, sine.Length);
+
+            g[17] = 0;
+            eq.SetGains(g);
+            float[] silence = new float[9600];
+            eq.Process(silence, silence.Length);
+
+            g[17] = 9;
+            eq.SetGains(g);
+            float[] after = new float[9600];
+            eq.Process(after, after.Length);
+            for (int i = 0; i < after.Length; i++)
+                Check.True(after[i] == 0f, "silence après réactivation, échantillon " + i + " = " + after[i]);
+        }
+
         public static void StateAtNonZeroOffsetWorks()
         {
             // Bande 17 sur le canal 1 d'un EQ à 2 canaux : l'état n'est pas au début du tableau.

@@ -113,12 +113,22 @@ namespace AudioProtheses.Dsp
             return gainDb != 0.0 && Centers[band] < sampleRate / 2.0;
         }
 
-        // Les états des filtres sont conservés : pas de clic au changement de réglage.
+        // Les états des bandes restées actives sont conservés (pas de clic au changement de réglage).
+        // Une bande réactivée repart d'un état nul : son historique est périmé (elle était sautée).
         private void Recompute()
         {
             for (int b = 0; b < BandCount; b++)
             {
-                used[b] = IsActive(b, active[b]);
+                bool nowUsed = IsActive(b, active[b]);
+                if (nowUsed && !used[b])
+                {
+                    for (int ch = 0; ch < channels; ch++)
+                    {
+                        int o = ch * BandCount * 4 + b * 4;
+                        state[o] = 0; state[o + 1] = 0; state[o + 2] = 0; state[o + 3] = 0;
+                    }
+                }
+                used[b] = nowUsed;
                 coeffs[b] = used[b]
                     ? BiquadCoeffs.Peaking(sampleRate, Centers[b], Q, active[b])
                     : BiquadCoeffs.Identity();
