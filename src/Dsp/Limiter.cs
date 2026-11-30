@@ -53,17 +53,24 @@ namespace AudioProtheses.Dsp
                 double peak = 0;
                 for (int ch = 0; ch < channels; ch++)
                 {
-                    double a = Math.Abs((double)buf[o + ch]);
+                    double v = buf[o + ch];
+                    if (double.IsNaN(v) || double.IsInfinity(v))
+                    {
+                        buf[o + ch] = 0f;
+                        continue;
+                    }
+                    double a = Math.Abs(v);
                     if (a > peak) peak = a;
                 }
                 envelope = Math.Max(peak, envelope * releaseCoef);
+                if (double.IsNaN(envelope) || double.IsInfinity(envelope)) envelope = peak;
                 gain = envelope > ceiling ? ceiling / envelope : 1.0;
 
                 for (int ch = 0; ch < channels; ch++)
                 {
                     double y = buf[o + ch] * gain;
-                    if (y > ceiling) y = ceiling;        // dernier recours (arrondis)
-                    else if (y < -ceiling) y = -ceiling;
+                    if (!(y <= ceiling && y >= -ceiling))   // dernier recours (arrondis, NaN -> 0)
+                        y = double.IsNaN(y) ? 0.0 : (y > 0 ? ceiling : -ceiling);
                     buf[o + ch] = (float)y;
                 }
 

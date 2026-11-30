@@ -40,7 +40,10 @@ namespace AudioProtheses.Dsp
         private CompressorSettings pending = CompressorSettings.Default();   // protégé par sync
         private bool dirty = true;                                           // protégé par sync
         private CompressorSettings active = CompressorSettings.Default();    // fil audio seulement
-        private double attackCoef, releaseCoef, makeupGain;
+        private double attackCoef, releaseCoef;
+        private readonly GainRamp makeupRamp;                                // rampes 30 ms, fil audio seulement
+        private readonly GainRamp mixRamp;                                   // 1 = compresseur actif, 0 = contourné
+        private bool configured;
         private double reductionDb;                                          // lissée, <= 0
         private volatile float currentReduction;
 
@@ -48,6 +51,8 @@ namespace AudioProtheses.Dsp
         {
             this.sampleRate = sampleRate;
             this.channels = channels;
+            makeupRamp = new GainRamp(sampleRate, 30);
+            mixRamp = new GainRamp(sampleRate, 30);
         }
 
         public double CurrentReductionDb
@@ -79,7 +84,9 @@ namespace AudioProtheses.Dsp
             double t = s.ThresholdDb, r = s.Ratio, w = s.KneeDb;
             double d = 2.0 * (x - t);
             double y;
-            if (d < -w)
+            if (w <= 0.0)
+                y = d < 0.0 ? x : t + (x - t) / r;
+            else if (d < -w)
                 y = x;
             else if (Math.Abs(d) <= w)
             {
@@ -102,11 +109,23 @@ namespace AudioProtheses.Dsp
                     dirty = false;
                     attackCoef = Math.Exp(-1.0 / (active.AttackMs * 0.001 * sampleRate));
                     releaseCoef = Math.Exp(-1.0 / (active.ReleaseMs * 0.001 * sampleRate));
-                    makeupGain = Math.Pow(10.0, active.MakeupDb / 20.0);
+                    double makeupTarget = active.Enabled ? Math.Pow(10.0, active.MakeupDb / 20.0) : 1.0;
+                    double mixTarget = active.Enabled ? 1.0 : 0.0;
+                    if (!configured)
+                    {
+                        configured = true;
+                        makeupRamp.Jump(makeupTarget);
+                        mixRamp.Jump(mixTarget);
+                    }
+                    else
+                    {
+                        makeupRamp.SetTarget(makeupTarget);
+                        mixRamp.SetTarget(mixTarget);
+                    }
                 }
             }
 
-            if (!active.Enabled)
+            if (!active.Enabled && !mixRamp.IsRamping && !makeupRamp.IsRamping)
             {
                 reductionDb = 0;
                 CurrentReductionDb = 0;
@@ -120,15 +139,21 @@ namespace AudioProtheses.Dsp
                 double peak = 0;
                 for (int ch = 0; ch < channels; ch++)
                 {
-                    double a = Math.Abs((double)buf[o + ch]);
+                    double v = buf[o + ch];
+                    if (double.IsNaN(v) || double.IsInfinity(v))
+                    {
+                        buf[o + ch] = 0f;
+                        continue;
+                    }
+                    double a = Math.Abs(v);
                     if (a > peak) peak = a;
                 }
                 double levelDb = peak > 1e-6 ? 20.0 * Math.Log10(peak) : SilenceDb;
                 double target = StaticGainDb(levelDb, active);
                 double coef = target < reductionDb ? attackCoef : releaseCoef;
                 reductionDb = coef * reductionDb + (1.0 - coef) * target;
-                if (reductionDb > 0) reductionDb = 0;
-                double gain = Math.Pow(10.0, reductionDb / 20.0) * makeupGain;
+                if (double.IsNaN(reductionDb) || reductionDb > 0) reductionDb = 0;
+                double gain = Math.Pow(10.0, reductionDb * mixRamp.Next() / 20.0) * makeupRamp.Next();
                 for (int ch = 0; ch < channels; ch++)
                     buf[o + ch] = (float)(buf[o + ch] * gain);
             }
