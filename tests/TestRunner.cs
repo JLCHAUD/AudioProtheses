@@ -88,6 +88,12 @@ namespace AudioProtheses.Tests
                 }
             }
 
+            if (passed + failed + skipped == 0)
+            {
+                output.WriteLine("ÉCHEC Aucun test exécuté (filtre : " + (string.IsNullOrEmpty(filter) ? "aucun" : filter) + ")");
+                return 1;
+            }
+
             output.WriteLine(string.Format(CultureInfo.InvariantCulture,
                 "{0} réussis, {1} échec{2}", passed, failed, skipped > 0 ? ", " + skipped + " sauté(s)" : ""));
             return failed;
