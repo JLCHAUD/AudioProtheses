@@ -10,7 +10,7 @@
 - [x] Spec de l'étape 1 validée par Jean-Luc (2026-11-30).
 
 ## Reste à faire
-- [ ] Plan d'implémentation de l'étape 1.
+- [x] Plan d'implémentation de l'étape 1 : `docs\superpowers\plans\2026-11-30-etape1.md` (13 tâches), branche `agent/etape1`.
 - [ ] Implémentation, `scripts\verify.ps1`, relecture, fusion.
 - [ ] Recette sur le PC pro (liste dans la spec § 6).
 
@@ -18,4 +18,4 @@
 - Captures d'écran de l'app du Store « Equalizer & Surround SoundFx » attendues de Jean-Luc pour la mise en page.
 - Valeurs des préréglages fournis à affiner avec Jean-Luc.
 
-**REPRENDRE ICI →** écrire le plan de l'étape 1 dans `docs\superpowers\plans\`.
+**REPRENDRE ICI →** exécuter le plan à partir de la Tâche 1, dans le worktree `..\AudioProtheses-wt\etape1`.

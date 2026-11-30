@@ -24,8 +24,9 @@ Spec : `docs\superpowers\specs\2026-11-30-audioprotheses-design.md` (la lire ava
 |---|---|
 | `AudioProtheses.ps1` | Lanceur : compile `src\*.cs`, instance unique, lance l'app |
 | `Install.ps1` | Débloque les fichiers, raccourcis Bureau et Démarrage |
-| `src\` | Code C# : `Interop\`, `Audio\`, `Dsp\`, `Settings\`, `Ui\`, `SelfTests.cs` |
-| `scripts\` | `verify.ps1` (examen), `New-Task.ps1` (worktree) |
+| `src\` | Code C# : `Interop\`, `Audio\`, `Dsp\`, `Settings\`, `Ui\` |
+| `tests\` | Exécuteur de tests maison et tests (compilés seulement par `verify.ps1`) |
+| `scripts\` | `Import-Sources.ps1` (compilation commune), `verify.ps1` (examen), `Package.ps1` (zip), `New-Task.ps1` (worktree) |
 | `docs\superpowers\` | Spec et plans |
 | `spike\` | Prototypes jetables (HTML, `passe-son.ps1`) |
 
@@ -50,5 +51,5 @@ scripts\New-Task.ps1 <nom>               # nouvelle tâche dans un worktree
 
 ## Barre de qualité avant de livrer une modif
 - [ ] `scripts\verify.ps1` sort avec le code 0.
-- [ ] Toute modification du traitement du son a un test dans `SelfTests.cs`.
+- [ ] Toute modification du traitement du son a un test dans `tests\`.
 - [ ] Ce qui ne peut être vérifié que sur le PC pro est listé dans `etat_projet.md` (recette).
