@@ -12,12 +12,18 @@ if (-not $DossierSortie) { $DossierSortie = Join-Path $root 'dist' }
 
 $stage = Join-Path $env:TEMP ('AudioProtheses-paquet-' + [Guid]::NewGuid().ToString('N'))
 try {
+    # Même liste blanche que Mettre-a-jour.ps1 ($fichiersApp + les .cs de src\) : test UpdateInstallsExactlyWhatPackageShips.
     New-Item -ItemType Directory -Path (Join-Path $stage 'scripts') -Force | Out-Null
     foreach ($f in 'AudioProtheses.ps1', 'Install.ps1', 'Mettre-a-jour.ps1', 'Mettre-a-jour.bat', 'LISEZMOI.md') {
         Copy-Item -LiteralPath (Join-Path $root $f) -Destination $stage
     }
     Copy-Item -LiteralPath (Join-Path $root 'scripts\Import-Sources.ps1') -Destination (Join-Path $stage 'scripts')
-    Copy-Item -LiteralPath (Join-Path $root 'src') -Destination (Join-Path $stage 'src') -Recurse
+    $srcRoot = Join-Path $root 'src'
+    Get-ChildItem -LiteralPath $srcRoot -Recurse -File -Filter '*.cs' | ForEach-Object {
+        $dest = Join-Path (Join-Path $stage 'src') $_.FullName.Substring($srcRoot.Length).TrimStart('\')
+        New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
+        Copy-Item -LiteralPath $_.FullName -Destination $dest
+    }
 
     $dist = $DossierSortie
     New-Item -ItemType Directory -Path $dist -Force | Out-Null
