@@ -24,6 +24,7 @@ namespace AudioProtheses.Audio
         public bool OutputMuted;             // la sortie ouverte est coupée dans Windows (valide seulement si OutputVolumeKnown)
         public double OutputVolume = -1;     // volume Windows de la sortie, 0 à 1 ; -1 si inconnu
         public bool OutputVolumeKnown;       // faux : lecture impossible (mode test sans rendu, activation refusée, flux fermé)
+        public bool RenderOpen;              // le client de rendu vers les prothèses est ouvert (faux en pause et en veille)
     }
 
     /// <summary>
@@ -40,6 +41,15 @@ namespace AudioProtheses.Audio
         void ApplySettings(ChainSettings s);
 
         bool Bypass { get; set; }
+
+        /// <summary>
+        /// Pause manuelle des prothèses : le client de rendu est libéré (le lien Bluetooth peut se fermer), la capture
+        /// continue, le superviseur ne rouvre rien et ne touche pas à la sortie par défaut de Windows. Non mémorisée.
+        /// </summary>
+        bool OutputPaused { get; set; }
+
+        /// <summary>Veille : libérer la sortie après holdSeconds de silence continu (borné par SilenceGate).</summary>
+        void SetIdleCut(bool on, int holdSeconds);
 
         EngineState State { get; }
         string StatusMessage { get; }

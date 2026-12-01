@@ -110,6 +110,7 @@ namespace AudioProtheses.Tests
         public static void SameDeviceMutedRunsCleanly()
         {
             AudioEngine engine = new AudioEngine(TestMode.SameDeviceMuted);
+            engine.SetIdleCut(false, 3);   // le rendu doit rester ouvert malgré le silence
             List<EngineState> seen = new List<EngineState>();
             engine.StateChanged += delegate(object sender, EventArgs e)
             {
@@ -175,6 +176,7 @@ namespace AudioProtheses.Tests
         public static void OutputVolumeBecomesKnown()
         {
             AudioEngine engine = new AudioEngine(TestMode.SameDeviceMuted);
+            engine.SetIdleCut(false, 3);
             try
             {
                 Check.True(!engine.GetStats().OutputVolumeKnown, "inconnu avant le démarrage");
@@ -255,6 +257,75 @@ namespace AudioProtheses.Tests
             Check.True(normal.ProbeOpenRefusedAsLoop(defaultId, defaultId.ToUpperInvariant()), "comparaison sans casse");
             AudioEngine muted = new AudioEngine(TestMode.SameDeviceMuted);
             Check.True(!muted.ProbeOpenRefusedAsLoop(defaultId, defaultId), "SameDeviceMuted : même sortie permise");
+        }
+
+        // Veille et pause sur le matériel : rendu à -100 dB vers la sortie par défaut (mode test), aucun son audible
+        // n'est envoyé par l'app ; seul le « Ding » de Windows, joué par le test comme source, s'entend.
+        // Il faut un PC silencieux (aucune autre lecture) pendant le test.
+        [Device]
+        public static void IdleCutReleasesAndReopensRender()
+        {
+            AudioEngine engine = new AudioEngine(TestMode.SameDeviceMuted);
+            engine.SetIdleCut(true, 1);
+            try
+            {
+                engine.Start();
+                Check.True(WaitFor(delegate { return engine.State == EngineState.Running && engine.GetStats().RenderOpen; }, 1500),
+                    "actif au lancement (" + engine.StatusMessage + ")");
+
+                Check.True(WaitFor(delegate { return engine.State == EngineState.Idle; }, 4000),
+                    "veille après 1 s de silence (" + engine.StatusMessage + ")");
+                Check.Equal(engine.StatusMessage, AudioEngine.MsgIdle, "message de veille");
+                EngineStats a = engine.GetStats();
+                Check.True(!a.RenderOpen, "rendu libéré en veille");
+                Check.True(!a.OutputVolumeKnown, "volume Windows inconnu en veille (rendu fermé)");
+                Thread.Sleep(600);
+                EngineStats b = engine.GetStats();
+                Check.Equal(b.Drops, a.Drops, "aucun saut de dérive compté pendant la veille");
+                Check.Equal(b.SilenceFills, a.SilenceFills, "aucun silence comblé compté pendant la veille");
+                Check.True(b.CapturedFrames >= a.CapturedFrames, "la capture continue");
+
+                Stopwatch wake = Stopwatch.StartNew();
+                PlayDing();
+                Check.True(WaitFor(delegate { return engine.State == EngineState.Running && engine.GetStats().RenderOpen; }, 2000),
+                    "réveil par le son (" + engine.StatusMessage + ")");
+                Console.WriteLine("    réveil en " + wake.ElapsedMilliseconds + " ms (Ding compris)");
+                Thread.Sleep(300);
+                EngineStats c = engine.GetStats();
+                Check.Equal(c.Drops, b.Drops, "aucun saut de dérive compté à la reprise");
+
+                engine.OutputPaused = true;
+                Check.True(WaitFor(delegate { return engine.State == EngineState.Paused && !engine.GetStats().RenderOpen; }, 1500),
+                    "pause manuelle (" + engine.StatusMessage + ")");
+                Check.Equal(engine.StatusMessage, AudioEngine.MsgPaused, "message de pause");
+                PlayDing();
+                Thread.Sleep(500);
+                Check.Equal(engine.State, EngineState.Paused, "un son ne réveille pas une pause manuelle");
+                Check.True(!engine.GetStats().RenderOpen, "rendu toujours libéré en pause");
+
+                engine.OutputPaused = false;
+                Check.True(WaitFor(delegate { return engine.State == EngineState.Running || engine.State == EngineState.Idle; }, 1500),
+                    "fin de pause (" + engine.StatusMessage + ")");
+            }
+            finally
+            {
+                engine.Stop();
+            }
+            Check.Equal(engine.State, EngineState.Stopped, "état après Stop");
+        }
+
+        private static void PlayDing()
+        {
+            Thread t = new Thread(delegate()
+            {
+                try
+                {
+                    using (SoundPlayer p = new SoundPlayer(DingPath)) p.PlaySync();
+                }
+                catch (Exception) { }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         public static void LoopRiskRule()

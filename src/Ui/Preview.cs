@@ -17,6 +17,7 @@ namespace AudioProtheses.Ui
         private readonly DateTime start = DateTime.UtcNow;
         private double b0, b1, b2, lp;
         private bool bypass;
+        private bool paused;
 
         // Pour la vérification visuelle : simuler une sortie coupée dans Windows.
         internal bool SimulateMuted;
@@ -33,8 +34,16 @@ namespace AudioProtheses.Ui
             set { bypass = value; }
         }
 
-        public EngineState State { get { return EngineState.Running; } }
-        public string StatusMessage { get { return "Actif"; } }
+        public bool OutputPaused
+        {
+            get { return paused; }
+            set { paused = value; }
+        }
+
+        public void SetIdleCut(bool on, int holdSeconds) { }
+
+        public EngineState State { get { return paused ? EngineState.Paused : EngineState.Running; } }
+        public string StatusMessage { get { return paused ? AudioEngine.MsgPaused : "Actif"; } }
 
         public event EventHandler StateChanged
         {
@@ -64,6 +73,7 @@ namespace AudioProtheses.Ui
             s.OutputVolumeKnown = true;
             s.OutputMuted = SimulateMuted;
             s.OutputVolume = 1;
+            s.RenderOpen = !paused;
             return s;
         }
 

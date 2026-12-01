@@ -18,7 +18,13 @@ namespace AudioProtheses.Tests
         public bool OutputIsHandsFree;
         public EngineState StateValue = EngineState.Running;
 
+        // Pause et veille : la pause simule ce que fait le vrai moteur (état Paused, rendu fermé).
+        public bool IdleCutOn;
+        public int IdleCutSeconds = -1;
+        public int SetIdleCutCount;
+
         private bool bypass;
+        private bool paused;
         private string restoreCandidateId;
 
         public void Start() { }
@@ -47,6 +53,23 @@ namespace AudioProtheses.Tests
             set { bypass = value; }
         }
 
+        public bool OutputPaused
+        {
+            get { return paused; }
+            set
+            {
+                paused = value;
+                StateValue = value ? EngineState.Paused : EngineState.Running;
+            }
+        }
+
+        public void SetIdleCut(bool on, int holdSeconds)
+        {
+            IdleCutOn = on;
+            IdleCutSeconds = holdSeconds;
+            SetIdleCutCount++;
+        }
+
         public EngineState State
         {
             get { return StateValue; }
@@ -54,7 +77,12 @@ namespace AudioProtheses.Tests
 
         public string StatusMessage
         {
-            get { return "Moteur factice"; }
+            get
+            {
+                if (StateValue == EngineState.Paused) return AudioEngine.MsgPaused;
+                if (StateValue == EngineState.Idle) return AudioEngine.MsgIdle;
+                return "Moteur factice";
+            }
         }
 
         // L'état ne change jamais : l'événement n'est jamais levé.
@@ -83,6 +111,7 @@ namespace AudioProtheses.Tests
             s.OutputVolumeKnown = OutputVolumeKnown;
             s.OutputMuted = OutputMuted;
             s.OutputVolume = OutputVolume;
+            s.RenderOpen = StateValue == EngineState.Running;
             return s;
         }
 

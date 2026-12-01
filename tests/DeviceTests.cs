@@ -101,6 +101,7 @@ namespace AudioProtheses.Tests
         public static void EnginePublishesWindowsMuteState()
         {
             AudioEngine engine = new AudioEngine(TestMode.SameDeviceMuted);
+            engine.SetIdleCut(false, 3);   // le rendu doit rester ouvert malgré le silence
             IMMDeviceEnumerator en = null;
             IMMDevice dev = null;
             IAudioEndpointVolume v = null;
