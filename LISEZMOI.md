@@ -1,0 +1,69 @@
+# AudioProtheses — mode d'emploi
+
+AudioProtheses prend le son de ton PC (Teams, vidéos, musique), le règle avec un égaliseur, un compresseur et un limiteur, puis l'envoie à tes prothèses auditives Bluetooth. Il tourne sans droits administrateur, depuis une petite icône ronde près de l'horloge.
+
+## 1. Installation
+
+1. Copie le fichier `AudioProtheses-aaaa-mm-jj.zip` sur le PC, puis clic droit → **Extraire tout…**. La messagerie bloque les fichiers `.ps1` : c'est pour cela que tout arrive dans un `.zip`, qui passe sans problème.
+2. Ouvre PowerShell dans le dossier extrait (clic droit sur le dossier → « Ouvrir dans le terminal », ou ouvre PowerShell et va dans le dossier avec `cd`).
+3. Débloque les fichiers (Windows les marque « venus d'ailleurs » et refuse de les lancer) :
+
+   ```powershell
+   Get-ChildItem -Recurse | Unblock-File
+   ```
+
+4. Lance l'installation. Soit en console :
+
+   ```powershell
+   .\Install.ps1
+   ```
+
+   soit clic droit sur `Install.ps1` → **Exécuter avec PowerShell**.
+
+L'installation débloque les fichiers, vérifie que le programme se compile, crée un raccourci **AudioProtheses** sur le Bureau et active le démarrage automatique (l'app se lance seule à l'ouverture de ta session, réduite près de l'horloge). Pour ne pas avoir le démarrage automatique : `.\Install.ps1 -SansDemarrageAuto`. À la fin, elle te propose de lancer l'app.
+
+Ne déplace pas le dossier après l'installation : les raccourcis pointent dessus. Si tu le déplaces, relance `Install.ps1`.
+
+## 2. Le montage (à faire une fois)
+
+- Les **haut-parleurs du PC** restent la sortie par défaut de Windows, et ils sont **coupés** (le son ne sort pas dans la pièce).
+- Dans **Teams**, choisis le **micro du PC** et le **haut-parleur du PC**, pas ceux des prothèses. Sinon Windows passe les prothèses en mode « mains libres » : le son devient mauvais.
+- Dans AudioProtheses, choisis comme **sortie** tes prothèses (la liste en haut de la fenêtre). Si elles apparaissent deux fois, prends celle qui n'est **pas** « mains libres » (« Hands-Free »).
+
+AudioProtheses capte le son du PC, le règle, puis l'envoie lui-même aux prothèses.
+
+## 3. Utilisation
+
+**La fenêtre**
+- En haut à gauche : le point de couleur et le message disent ce que fait l'app. À droite : **Brut | Traité** (Brut = le son du PC sans aucun réglage, Traité = avec l'égaliseur, le compresseur et le limiteur) et le bouton ⚙ pour les paramètres.
+- Choisis la **sortie** (tes prothèses) et un **préréglage** : Plat, Graves +, Voix claire, Teams, ou les tiens. Dès que tu bouges un curseur, il s'affiche « (modifié) » ; **Enregistrer** ou **Enregistrer sous…** le garde.
+- **Égaliseur** : glisse un curseur, ou utilise la molette (±0,5 dB), double-clic pour revenir à 0. « 10 bandes » règle trois bandes à la fois, « 31 bandes » est plus fin. « Remettre à plat » efface tout.
+- **Compresseur** (rend les sons forts moins forts, sans écraser le reste) et **Niveaux** (Entrée, Sortie, Pré-gain, Volume). Le limiteur est toujours actif : ce qui part vers tes prothèses ne dépasse jamais un niveau de sécurité.
+- La croix de la fenêtre **ne quitte pas** l'app : elle la réduit près de l'horloge, et le son continue.
+
+**L'icône près de l'horloge** (si tu ne la vois pas, clique sur la petite flèche « ^ » à gauche de l'horloge)
+- Couleur : **vert** = le son passe ; **orange** = en attente ou en pause ; **rouge** = erreur ; **gris** = arrêté.
+- Double-clic : ouvre la fenêtre. Clic droit : Ouvrir, Son brut, Préréglages, **Quitter**.
+- Une bulle t'avertit quand l'app passe en attente, en pause ou en erreur, et quand le son revient.
+- **Quitter** (clic droit sur l'icône) arrête vraiment l'app. Si tu relances l'app alors qu'elle tourne déjà, c'est la fenêtre existante qui revient au premier plan.
+
+**Paramètres (⚙)** : lancer à l'ouverture de session, remettre automatiquement les haut-parleurs du PC en sortie par défaut, rappel du montage, et un **diagnostic** copiable (à coller dans un message si tu me demandes de l'aide).
+
+## 4. Que faire selon l'état
+
+| État (message, couleur) | Ce que ça veut dire | Ce que tu fais |
+|---|---|---|
+| **Vert** — le son passe | Tout va bien. | Rien. |
+| **Orange — En attente des prothèses** | Les prothèses sont éteintes, hors de portée, ou aucune sortie n'est choisie. | Allume-les, rapproche-les du PC ; au premier lancement, choisis-les dans la liste de sortie. L'app reprend toute seule dès qu'elles sont là. |
+| **Orange — Larsen évité** | Windows a choisi les prothèses comme sortie par défaut : envoyer le son reviendrait sur lui-même (écho). L'envoi est suspendu pour ta sécurité. | Remets les haut-parleurs du PC en sortie par défaut (Paramètres de Windows → Système → Son). Ou coche « Remettre automatiquement… » dans ⚙ : l'app le fait seule. |
+| **Rouge — Erreur** | Le message dit pourquoi (par exemple les prothèses refusent le format du son). | Lis le message. Débranche et reconnecte les prothèses, puis choisis-les de nouveau dans la liste. Si ça persiste : ⚙ → Diagnostic → Copier, et envoie-le moi. |
+| **Bandeau « mains libres »** | La sortie choisie est la version téléphone des prothèses : son de mauvaise qualité. | Dans Teams, choisis le micro du PC. Dans AudioProtheses, prends l'autre sortie des prothèses (stéréo). |
+| **Son qui craque** | Le Bluetooth manque de réserve. | Rapproche les prothèses, éloigne d'autres appareils Bluetooth ; note-le pour la recette. |
+
+Si l'app ne démarre pas du tout, une fenêtre d'erreur s'affiche et le détail est écrit dans `%APPDATA%\AudioProtheses\erreur.log`.
+
+## 5. Désinstaller
+
+- Clique droit sur l'icône → **Quitter**.
+- Supprime le raccourci du Bureau et, dans ⚙, décoche « Lancer à l'ouverture de session » (avant de quitter).
+- Supprime le dossier de l'app, et si tu veux aussi tes réglages : `%APPDATA%\AudioProtheses`.

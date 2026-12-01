@@ -33,7 +33,12 @@ Spec : `docs\superpowers\specs\2026-11-30-audioprotheses-design.md` (la lire ava
 ## Commandes
 ```powershell
 scripts\verify.ps1                       # l'examen unique — obligatoire avant tout rendu
-powershell -NoProfile -File .\AudioProtheses.ps1   # lancer l'app
+conhost.exe powershell.exe -NoProfile -WindowStyle Hidden -File .\AudioProtheses.ps1 -Minimized   # lancer l'app comme en production (icône seule)
+powershell -NoProfile -File .\AudioProtheses.ps1   # lancer l'app, fenêtre ouverte, console visible (débogage)
+powershell -NoProfile -File .\Install.ps1          # installer : déblocage, raccourcis Bureau + Démarrage (-SansDemarrageAuto)
+powershell -NoProfile -File scripts\Package.ps1    # produit dist\AudioProtheses-<date>.zip
+powershell -NoProfile -File scripts\verify.ps1 -Filter Shell   # un seul groupe de tests (-Device : avec le matériel audio)
+powershell -NoProfile -Command ". .\scripts\Import-Sources.ps1; Import-Sources -Root .; [AudioProtheses.Ui.Preview]::Show()"   # aperçu de la fenêtre, moteur factice
 scripts\New-Task.ps1 <nom>               # nouvelle tâche dans un worktree
 ```
 

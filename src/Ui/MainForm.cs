@@ -237,6 +237,7 @@ namespace AudioProtheses.Ui
         private string saveError;
         private bool bannerShown;
         private bool lastHandsFree;
+        private bool allowClose;
         private double inHold = -120, outHold = -120;
 
         // Contrôles
@@ -306,6 +307,18 @@ namespace AudioProtheses.Ui
         public string PresetDisplayName
         {
             get { return settings.CurrentPreset + (settings.PresetModified ? " (modifié)" : ""); }
+        }
+
+        /// <summary>Le nom du préréglage courant, sans mention « (modifié) ».</summary>
+        public string CurrentPresetName
+        {
+            get { return settings.CurrentPreset; }
+        }
+
+        /// <summary>« Quitter » : la croix ne cache plus la fenêtre, elle la ferme vraiment.</summary>
+        public void AllowClose()
+        {
+            allowClose = true;
         }
 
         /// <summary>Vrai si le préréglage courant est personnel (donc renommable et supprimable).</summary>
@@ -574,7 +587,7 @@ namespace AudioProtheses.Ui
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             base.OnFormClosing(e);
-            if (e.CloseReason == CloseReason.UserClosing)
+            if (e.CloseReason == CloseReason.UserClosing && !allowClose)
             {
                 e.Cancel = true;
                 CaptureWindowBounds();

@@ -1,0 +1,201 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using AudioProtheses.Audio;
+using AudioProtheses.Settings;
+
+namespace AudioProtheses.Ui
+{
+    /// <summary>Icône près de l'horloge : couleur selon l'état, menu, bulles d'information.</summary>
+    public sealed class TrayController : IDisposable
+    {
+        private const int MaxTipLength = 63;      // limite de NotifyIcon.Text
+        private const int MaxBalloonLength = 200;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool DestroyIcon(IntPtr handle);
+
+        private readonly MainForm form;
+        private readonly IEngine engine;
+        private readonly PresetStore presets;
+        private readonly Action quit;
+        private readonly NotifyIcon icon = new NotifyIcon();
+        private readonly ContextMenuStrip menu = new ContextMenuStrip();
+        private readonly ToolStripMenuItem itemOpen;
+        private readonly ToolStripMenuItem itemBypass;
+        private readonly ToolStripMenuItem itemPresets;
+        private readonly ToolStripMenuItem itemQuit;
+        private readonly Dictionary<EngineState, Icon> icons = new Dictionary<EngineState, Icon>();
+        private readonly List<IntPtr> handles = new List<IntPtr>();
+        private readonly EventHandler stateHandler;
+        private EngineState lastState;
+        private bool hadProblem;
+        private bool disposed;
+
+        public TrayController(MainForm form, IEngine engine, PresetStore presets, Action quit)
+        {
+            if (form == null) throw new ArgumentNullException("form");
+            if (engine == null) throw new ArgumentNullException("engine");
+            if (presets == null) throw new ArgumentNullException("presets");
+            if (quit == null) throw new ArgumentNullException("quit");
+            this.form = form;
+            this.engine = engine;
+            this.presets = presets;
+            this.quit = quit;
+
+            itemOpen = new ToolStripMenuItem("Ouvrir");
+            itemOpen.Click += delegate(object s, EventArgs e) { ShowMainWindow(); };
+            itemBypass = new ToolStripMenuItem("Son brut (sans traitement)");
+            itemBypass.CheckOnClick = false;
+            itemBypass.Click += delegate(object s, EventArgs e) { form.ToggleBypass(); };
+            itemPresets = new ToolStripMenuItem("Préréglages");
+            itemQuit = new ToolStripMenuItem("Quitter");
+            itemQuit.Click += delegate(object s, EventArgs e) { this.quit(); };
+            menu.Items.Add(itemOpen);
+            menu.Items.Add(itemBypass);
+            menu.Items.Add(itemPresets);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(itemQuit);
+            menu.Opening += OnMenuOpening;
+
+            lastState = engine.State;
+            icon.ContextMenuStrip = menu;
+            icon.DoubleClick += delegate(object s, EventArgs e) { ShowMainWindow(); };
+            icon.BalloonTipClicked += delegate(object s, EventArgs e) { ShowMainWindow(); };
+            ApplyState();
+            icon.Visible = true;
+
+            stateHandler = new EventHandler(OnEngineStateChanged);
+            engine.StateChanged += stateHandler;
+        }
+
+        /// <summary>Affiche la fenêtre et la met au premier plan (à appeler sur le fil de l'interface).</summary>
+        public void ShowMainWindow()
+        {
+            if (form.IsDisposed) return;
+            if (!form.Visible) form.Show();
+            if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
+            // Windows refuse parfois le premier plan à un processus en arrière-plan : le passage par TopMost le force.
+            form.TopMost = true;
+            form.TopMost = false;
+            form.Activate();
+            form.BringToFront();
+        }
+
+        // ------------------------------------------------------------------ état
+
+        private void OnEngineStateChanged(object sender, EventArgs e)
+        {
+            // Levé sur le fil audio : jamais Invoke, jamais de contrôle touché ici.
+            if (disposed || form.IsDisposed || !form.IsHandleCreated) return;
+            try { form.BeginInvoke(new MethodInvoker(OnStateOnUiThread)); }
+            catch (InvalidOperationException) { }   // inclut ObjectDisposedException
+        }
+
+        private void OnStateOnUiThread()
+        {
+            if (disposed || form.IsDisposed) return;
+            EngineState now = engine.State;
+            string msg = engine.StatusMessage ?? "";
+            EngineState before = lastState;
+            lastState = now;
+            ApplyState();
+
+            bool problem = now == EngineState.WaitingForDevice || now == EngineState.LoopPrevented || now == EngineState.Error;
+            if (problem && now != before)
+            {
+                hadProblem = true;
+                Balloon(msg, now == EngineState.Error ? ToolTipIcon.Error : ToolTipIcon.Warning);
+            }
+            else if (now == EngineState.Running && hadProblem)
+            {
+                hadProblem = false;
+                Balloon(msg.Length > 0 ? msg : "Le son est de nouveau envoyé aux prothèses.", ToolTipIcon.Info);
+            }
+            else if (now == EngineState.Running || now == EngineState.Stopped)
+            {
+                hadProblem = false;
+            }
+        }
+
+        private void Balloon(string text, ToolTipIcon kind)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            if (text.Length > MaxBalloonLength) text = text.Substring(0, MaxBalloonLength - 1) + "…";
+            try { icon.ShowBalloonTip(5000, "AudioProtheses", text, kind); }
+            catch (Exception) { }   // une bulle manquée ne doit rien casser
+        }
+
+        private void ApplyState()
+        {
+            EngineState s = engine.State;
+            icon.Icon = IconFor(s);
+            icon.Text = TipText(s, engine.StatusMessage);
+        }
+
+        internal static string TipText(EngineState state, string message)
+        {
+            string t = "AudioProtheses — " + (string.IsNullOrEmpty(message) ? state.ToString() : message);
+            return t.Length > MaxTipLength ? t.Substring(0, MaxTipLength) : t;
+        }
+
+        // ------------------------------------------------------------------ icônes
+
+        private Icon IconFor(EngineState s)
+        {
+            Icon ic;
+            if (icons.TryGetValue(s, out ic)) return ic;
+            using (Bitmap bmp = new Bitmap(16, 16))
+            {
+                using (Graphics g = Graphics.FromImage(bmp))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.Clear(Color.Transparent);
+                    using (SolidBrush b = new SolidBrush(Theme.ForState(s))) g.FillEllipse(b, 1, 1, 13, 13);
+                    using (Pen p = new Pen(Color.FromArgb(0x1E, 0x1F, 0x24), 1f)) g.DrawEllipse(p, 1, 1, 13, 13);
+                }
+                IntPtr h = bmp.GetHicon();
+                handles.Add(h);
+                ic = Icon.FromHandle(h);
+            }
+            icons[s] = ic;
+            return ic;
+        }
+
+        // ------------------------------------------------------------------ menu
+
+        private void OnMenuOpening(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            itemBypass.Checked = engine.Bypass;
+            itemPresets.DropDownItems.Clear();
+            string current = form.CurrentPresetName;
+            foreach (Preset p in presets.All())
+            {
+                string name = p.Name;
+                ToolStripMenuItem it = new ToolStripMenuItem(name);
+                it.Checked = string.Equals(name, current, StringComparison.OrdinalIgnoreCase);
+                it.Click += delegate(object s, EventArgs ev) { form.SelectPreset(name); };
+                itemPresets.DropDownItems.Add(it);
+            }
+        }
+
+        // ------------------------------------------------------------------ fin
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            try { engine.StateChanged -= stateHandler; }
+            catch (Exception) { }
+            icon.Visible = false;
+            icon.Dispose();
+            menu.Dispose();
+            icons.Clear();
+            foreach (IntPtr h in handles) DestroyIcon(h);
+            handles.Clear();
+        }
+    }
+}
