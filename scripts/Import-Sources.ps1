@@ -25,5 +25,8 @@ function Import-Sources {
     }
     if ($files.Count -eq 0) { throw 'Import-Sources : aucun fichier .cs à compiler.' }
 
-    Add-Type -Path $files -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Core
+    $refs = @('System.Windows.Forms', 'System.Drawing', 'System.Core')
+    # Les tests fabriquent et lisent des zip (UpdateTests) ; l'app n'en a pas besoin.
+    if ($Tests) { $refs += @('System.IO.Compression', 'System.IO.Compression.FileSystem') }
+    Add-Type -Path $files -ReferencedAssemblies $refs
 }

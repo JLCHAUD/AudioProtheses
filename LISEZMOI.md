@@ -9,7 +9,7 @@ AudioProtheses prend le son de ton PC (Teams, vidéos, musique), le règle avec 
 3. **Seulement si le zip finit par `-mail`** (version mail, voir plus bas) : remets les vrais noms des scripts.
 
    ```powershell
-   Get-ChildItem -Recurse -Filter *.ps1.txt | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination ($_.FullName -replace '\.txt$','') -Force }
+   Get-ChildItem -Recurse -File | Where-Object { $_.Name -match '\.(ps1|bat)\.txt$' } | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination ($_.FullName -replace '\.txt$','') -Force }
    ```
 
 4. Débloque les fichiers (Windows les marque « venus d'ailleurs » et refuse de les lancer) :
@@ -24,9 +24,9 @@ AudioProtheses prend le son de ton PC (Teams, vidéos, musique), le règle avec 
    powershell -NoProfile -File .\Install.ps1
    ```
 
-**Version mail.** Gmail et la messagerie de l'entreprise refusent les fichiers `.ps1`, même dans un zip. La version mail (`AudioProtheses-aaaa-mm-jj-mail.zip`) contient donc `AudioProtheses.ps1.txt`, `Install.ps1.txt` et `scripts\Import-Sources.ps1.txt` : l'étape 3 leur rend leur nom. Sans elle, `Install.ps1` est introuvable.
+**Version mail.** Gmail et la messagerie de l'entreprise refusent les fichiers `.ps1` et `.bat`, même dans un zip. La version mail (`AudioProtheses-aaaa-mm-jj-mail.zip`) contient donc `AudioProtheses.ps1.txt`, `Install.ps1.txt`, `Mettre-a-jour.ps1.txt`, `Mettre-a-jour.bat.txt` et `scripts\Import-Sources.ps1.txt` : l'étape 3 leur rend leur nom. Sans elle, `Install.ps1` est introuvable.
 
-L'installation débloque les fichiers, vérifie que le programme se compile, crée un raccourci **AudioProtheses** sur le Bureau et active le démarrage automatique (l'app se lance seule à l'ouverture de ta session, réduite près de l'horloge). Pour ne pas avoir le démarrage automatique : `powershell -NoProfile -File .\Install.ps1 -SansDemarrageAuto`. À la fin, elle te propose de lancer l'app.
+L'installation débloque les fichiers, vérifie que le programme se compile, crée deux raccourcis sur le Bureau (**AudioProtheses** et **Mettre à jour AudioProtheses**) et active le démarrage automatique (l'app se lance seule à l'ouverture de ta session, réduite près de l'horloge). Pour ne pas avoir le démarrage automatique : `powershell -NoProfile -File .\Install.ps1 -SansDemarrageAuto`. À la fin, elle te propose de lancer l'app.
 
 Ne déplace pas le dossier après l'installation : les raccourcis pointent dessus. Si tu le déplaces, relance `Install.ps1`.
 
@@ -80,7 +80,26 @@ Si l'app ne démarre pas du tout, une fenêtre d'erreur s'affiche et le détail 
 
 ## 5. Mettre à jour
 
-Quand tu reçois un nouveau zip :
+**Double-clique sur le raccourci « Mettre à jour AudioProtheses »** du Bureau (ou sur `Mettre-a-jour.bat` dans le dossier de l'app). Une fenêtre noire montre la progression :
+
+1. elle cherche la dernière version sur GitHub (si tu l'as déjà, elle dit « déjà à jour » et s'arrête) ;
+2. elle la télécharge et vérifie qu'elle se compile ;
+3. elle ferme AudioProtheses, remplace les fichiers, puis **relance l'app** réduite près de l'horloge (même si elle n'était pas lancée avant) ;
+4. « Mise à jour terminée » : appuie sur une touche pour fermer la fenêtre.
+
+**Ne ferme pas la fenêtre noire avant le message de fin** : fermée pendant la copie des fichiers, elle laisserait l'app à moitié mise à jour (dans ce cas, relance simplement la mise à jour).
+
+Si quelque chose échoue, le message le dit en rouge, avec ce qui s'est passé :
+- « Rien n'a été touché » (réseau de l'entreprise, GitHub inaccessible…) : rien n'est fermé ni remplacé tant que la nouvelle version n'est pas téléchargée et vérifiée. Réessaie plus tard, ou utilise la méthode par mail ci-dessous.
+- « L'ancienne version a été remise en place » : la copie a échoué, tout a été défait.
+- « ATTENTION : … pas pu être entièrement remise en place » : suis les consignes affichées (le dossier de sauvegarde est indiqué).
+- « La nouvelle version est installée, mais l'étape … a échoué » : l'app devrait fonctionner ; relance la mise à jour plus tard.
+
+Tes réglages et tes préréglages sont dans `%APPDATA%\AudioProtheses` : la mise à jour n'y touche jamais. Elle ne remplace que les fichiers du programme (lanceur, installeur, mise à jour, mode d'emploi, `scripts\Import-Sources.ps1` et `src\`) ; tes autres fichiers dans le dossier de l'app ne sont pas touchés. Les anciens fichiers remplacés ou retirés de `src\` sont gardés dans `sauvegardes-maj\` (les 3 dernières mises à jour). La version installée est notée dans `version.txt`. Pour réinstaller même si tu es à jour : `powershell -NoProfile -File .\Mettre-a-jour.ps1 -Force`.
+
+**Première fois (passage à la mise à jour par GitHub).** Si tu n'as pas encore le raccourci « Mettre à jour AudioProtheses », ton installation date d'avant : fais **une dernière mise à jour par mail** (ci-dessous). Elle apporte `Mettre-a-jour.bat` et son raccourci ; ensuite, plus besoin de mail.
+
+### En secours : mise à jour par un zip reçu par mail
 
 1. Clic droit sur l'icône près de l'horloge → **Quitter**.
 2. Extrais le nouveau zip **par-dessus l'ancien dossier** (clic droit → **Extraire tout…**, même dossier, et accepte de remplacer les fichiers).
@@ -88,7 +107,7 @@ Quand tu reçois un nouveau zip :
 4. **Seulement pour la version mail** (zip en `-mail`) : remets les vrais noms des scripts, en remplaçant les anciens.
 
    ```powershell
-   Get-ChildItem -Recurse -Filter *.ps1.txt | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination ($_.FullName -replace '\.txt$','') -Force }
+   Get-ChildItem -Recurse -File | Where-Object { $_.Name -match '\.(ps1|bat)\.txt$' } | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination ($_.FullName -replace '\.txt$','') -Force }
    ```
 
 5. Débloque les fichiers :
@@ -97,7 +116,7 @@ Quand tu reçois un nouveau zip :
    Get-ChildItem -Recurse | Unblock-File
    ```
 
-6. Relance l'installation :
+6. Relance l'installation (elle crée aussi le raccourci « Mettre à jour AudioProtheses ») :
 
    ```powershell
    powershell -NoProfile -File .\Install.ps1
@@ -105,11 +124,9 @@ Quand tu reçois un nouveau zip :
 
 **Ne saute pas l'étape 5** (ni l'étape 4 avec la version mail : sinon l'ancienne version des scripts reste en place). Les fichiers extraits reprennent la marque « venus d'Internet ». Sans le déblocage, l'app ne démarre plus à l'ouverture de ta session, **sans aucun message** : pas d'icône, pas de fenêtre d'erreur, et pas de son dans tes prothèses.
 
-Tes réglages et tes préréglages sont dans `%APPDATA%\AudioProtheses` : la mise à jour les conserve.
-
 ## 6. Désinstaller
 
 - Ouvre la fenêtre, clique sur ⚙ et **décoche** « Lancer à l'ouverture de session ».
 - Clic droit sur l'icône près de l'horloge → **Quitter**.
-- Supprime le raccourci AudioProtheses du Bureau.
+- Supprime les raccourcis AudioProtheses et « Mettre à jour AudioProtheses » du Bureau.
 - Supprime le dossier de l'app, et, si tu veux aussi tes réglages : `%APPDATA%\AudioProtheses`.

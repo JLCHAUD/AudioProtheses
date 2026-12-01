@@ -23,7 +23,8 @@ Spec : `docs\superpowers\specs\2026-11-30-audioprotheses-design.md` (la lire ava
 | Dossier | Rôle |
 |---|---|
 | `AudioProtheses.ps1` | Lanceur : compile `src\*.cs`, instance unique, lance l'app |
-| `Install.ps1` | Débloque les fichiers, raccourcis Bureau et Démarrage |
+| `Install.ps1` | Débloque les fichiers, raccourcis Bureau (app + « Mettre à jour AudioProtheses ») et Démarrage |
+| `Mettre-a-jour.ps1` / `.bat` | Mise à jour depuis GitHub (`JLCHAUD/AudioProtheses`, `main`) : version par `info/refs` git ou commentaire du zip (API en secours), compile à blanc, ferme l'app (événement `Local\AudioProtheses.Quit`, sinon `Stop-Process` du seul lanceur de ce dossier), copie la **liste blanche de `Package.ps1`**, aligne `src\` (fichiers en trop → `sauvegardes-maj\`), retour arrière si échec, `version.txt`, relance |
 | `src\` | Code C# : `Interop\`, `Audio\`, `Dsp\`, `Settings\`, `Ui\` |
 | `tests\` | Exécuteur de tests maison et tests (compilés seulement par `verify.ps1`) |
 | `scripts\` | `Import-Sources.ps1` (compilation commune), `verify.ps1` (examen), `Package.ps1` (zip), `New-Task.ps1` (worktree) |
@@ -36,7 +37,8 @@ scripts\verify.ps1                       # l'examen unique — obligatoire avant
 conhost.exe powershell.exe -NoProfile -WindowStyle Hidden -File .\AudioProtheses.ps1 -Minimized   # lancer l'app comme en production (icône seule)
 powershell -NoProfile -File .\AudioProtheses.ps1   # lancer l'app, fenêtre ouverte, console visible (débogage)
 powershell -NoProfile -File .\Install.ps1          # installer : déblocage, raccourcis Bureau + Démarrage (-SansDemarrageAuto)
-powershell -NoProfile -File scripts\Package.ps1    # produit dist\AudioProtheses-<date>.zip (-PourMail : .ps1 renommés en .ps1.txt, envoi par Gmail)
+powershell -NoProfile -File scripts\Package.ps1    # produit dist\AudioProtheses-<date>.zip (-PourMail : .ps1/.bat renommés en .ps1.txt/.bat.txt, envoi par Gmail)
+powershell -NoProfile -File .\Mettre-a-jour.ps1   # mise à jour depuis GitHub (-Force : même si déjà à jour) ; tests : -SourceZip -DossierApp -SansAppli
 powershell -NoProfile -File scripts\verify.ps1 -Filter Shell   # un seul groupe de tests (-Device : avec le matériel audio)
 powershell -NoProfile -Command ". .\scripts\Import-Sources.ps1; Import-Sources -Root .; [AudioProtheses.Ui.Preview]::Show()"   # aperçu de la fenêtre, moteur factice
 scripts\New-Task.ps1 <nom>               # nouvelle tâche dans un worktree
@@ -53,6 +55,9 @@ scripts\New-Task.ps1 <nom>               # nouvelle tâche dans un worktree
 4. **Windows 11 ignore `timeBeginPeriod` pour une app réduite** → la boucle audio est pilotée par événement, pas par `Thread.Sleep`.
 5. **PC pro en `RemoteSigned` (stratégie machine)** → les fichiers copiés depuis un mail ou OneDrive se débloquent avec `Unblock-File` ; `-ExecutionPolicy Bypass` est ignoré. La messagerie bloque les `.ps1` : livrer en `.zip`.
 6. **Windows Terminal comme terminal par défaut** → `-WindowStyle Hidden` ne cache pas la console ; lancer via `conhost.exe powershell.exe ...`.
+7. **`Mettre-a-jour.bat` est relu par cmd pendant qu'il tourne** et le script le réécrit : toutes ses commandes tiennent sur UNE ligne finie par `exit /b` (test `BatOnlyLaunchesScriptOnOneLine`). Ne jamais l'étaler sur plusieurs lignes ni y mettre d'accent.
+8. **Ne jamais lancer `Mettre-a-jour.ps1` ni `Install.ps1` sans paramètres sur le PC de dev** : ils ferment/relancent l'app et écrivent sur le vrai Bureau. Tester avec `-SourceZip -DossierApp -SansAppli` (resp. `-DossierBureau -DossierDemarrage`).
+9. **Liste blanche en double** : `Package.ps1` et `$fichiersApp` de `Mettre-a-jour.ps1` doivent livrer les mêmes fichiers (test `UpdateInstallsExactlyWhatPackageShips`). Tout nouveau fichier nécessaire à l'exécution s'ajoute aux deux.
 
 ## Barre de qualité avant de livrer une modif
 - [ ] `scripts\verify.ps1` sort avec le code 0.
