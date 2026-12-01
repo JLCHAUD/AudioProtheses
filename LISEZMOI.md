@@ -47,19 +47,27 @@ AudioProtheses capte le son du PC, le règle, puis l'envoie lui-même aux proth�
 - **Compresseur** (rend les sons forts moins forts, sans écraser le reste) et **Niveaux** (Entrée, Sortie, Pré-gain, Volume). Le limiteur est toujours actif : ce qui part vers tes prothèses ne dépasse jamais un niveau de sécurité.
 - La croix de la fenêtre **ne quitte pas** l'app : elle la réduit près de l'horloge, et le son continue.
 
+**Mettre les prothèses en pause** (pour ne plus entendre le bruit ambiant amplifié)
+- Tant que l'app envoie du son, tes prothèses restent en mode « streaming » et amplifient beaucoup le bruit autour de toi. Le bouton **Prothèses : actives** (en haut, à gauche de Brut | Traité) passe à **Prothèses : en pause** : l'app arrête complètement d'envoyer, le lien Bluetooth se ferme et tes prothèses repassent en mode normal. Un nouvel appui les réactive. Même chose par clic droit sur l'icône → **Mettre les prothèses en pause** / **Réactiver les prothèses**.
+- La pause n'est pas mémorisée : à chaque lancement, les prothèses sont actives. La sortie par défaut de Windows n'est pas touchée.
+- **Veille automatique** : quand le PC ne joue aucun son pendant 3 secondes, l'app coupe d'elle-même l'envoi (« En veille (pas de son) ») ; dès qu'un son revient, elle rouvre la sortie des prothèses. Réglage dans ⚙ : « Couper l'envoi quand il n'y a pas de son, après … secondes » (cochée par défaut, de 1 à 60 s). La pause manuelle passe avant : en pause, un son ne réveille rien.
+- **Limite** : au retour du son, le tout début est perdu, le temps que les prothèses se reconnectent (environ une demi-seconde à deux secondes). Pour un appel Teams ou une vidéo, mets la durée plus haut, ou décoche la case, si ce début coupé te gêne.
+
 **L'icône près de l'horloge** (si tu ne la vois pas, clique sur la petite flèche « ^ » à gauche de l'horloge)
-- Couleur : **vert** = le son passe ; **orange** = en attente ou en pause ; **rouge** = erreur ; **gris** = arrêté.
-- Double-clic : ouvre la fenêtre. Clic droit : Ouvrir, Son brut, Préréglages, **Quitter**.
-- Une bulle t'avertit quand l'app passe en attente, en pause ou en erreur, et quand le son revient.
+- Couleur : **vert** = le son passe ; **bleu** = en veille (pas de son) ; **gris** = prothèses en pause, ou app arrêtée ; **orange** = en attente ou larsen évité ; **rouge** = erreur.
+- Double-clic : ouvre la fenêtre. Clic droit : Ouvrir, Mettre les prothèses en pause, Son brut, Préréglages, **Quitter**.
+- Une bulle t'avertit quand l'app passe en attente, en « larsen évité » ou en erreur, et quand le son revient. La pause et la veille ne font pas de bulle.
 - **Quitter** (clic droit sur l'icône) arrête vraiment l'app. Si tu relances l'app alors qu'elle tourne déjà, c'est la fenêtre existante qui revient au premier plan.
 
-**Paramètres (⚙)** : lancer à l'ouverture de session, remettre automatiquement les haut-parleurs du PC en sortie par défaut, rappel du montage, et un **diagnostic** copiable (à coller dans un message si tu me demandes de l'aide).
+**Paramètres (⚙)** : lancer à l'ouverture de session, remettre automatiquement les haut-parleurs du PC en sortie par défaut, couper l'envoi quand il n'y a pas de son (et après combien de secondes), rappel du montage, et un **diagnostic** copiable (à coller dans un message si tu me demandes de l'aide).
 
 ## 4. Que faire selon l'état
 
 | État (message, couleur) | Ce que ça veut dire | Ce que tu fais |
 |---|---|---|
 | **Vert** — le son passe | Tout va bien. | Rien. |
+| **Bleu — En veille (pas de son)** | Le PC ne joue rien : l'envoi est coupé, tes prothèses sont en mode normal. | Rien : l'envoi reprend seul dès qu'un son arrive (le tout début est perdu). |
+| **Gris — En pause** | Tu as mis les prothèses en pause : rien n'est envoyé. | Appuie sur **Prothèses : en pause** (ou clic droit sur l'icône → Réactiver les prothèses). |
 | **Orange — En attente des prothèses** | Les prothèses sont éteintes, hors de portée, ou aucune sortie n'est choisie. | Allume-les, rapproche-les du PC ; au premier lancement, choisis-les dans la liste de sortie. L'app reprend toute seule dès qu'elles sont là. |
 | **Orange — Larsen évité** | Windows a choisi les prothèses comme sortie par défaut : envoyer le son reviendrait sur lui-même (écho). L'envoi est suspendu pour ta sécurité. | Remets les haut-parleurs du PC en sortie par défaut (Paramètres de Windows → Système → Son). Ou coche « Remettre automatiquement… » dans ⚙ : l'app le fait seule. |
 | **Orange — Les prothèses refusent le format audio** | Les prothèses n'acceptent pas le format du son envoyé. Le message précise ce format (« Les prothèses refusent le format audio (…) : nouvel essai dans 2 s ») ; l'app réessaie seule toutes les 2 secondes. | Note le format indiqué. Débranche et reconnecte les prothèses, puis choisis-les de nouveau dans la liste. Si le message reste : ⚙ → Diagnostic → Copier, et envoie-le moi. |

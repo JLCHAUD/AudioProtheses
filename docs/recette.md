@@ -20,6 +20,16 @@ Date : ____ · Version du zip : ____ · Prothèses : ____
 - [ ] Graves + : si le son sature ou si la voix est écrasée, essayer des valeurs plus douces (+4 / +6 au lieu de +6 / +8) — valeurs à affiner avec Jean-Luc. Valeurs retenues : ____.
 - [ ] Quitter pendant une vidéo : le clic éventuel est-il gênant ? oui / non.
 
+## Pause et veille des prothèses
+- [ ] Bouton **Prothèses : actives** → **en pause** pendant une vidéo : le son s'arrête sans clic, et **les prothèses repassent en mode normal** (le bruit ambiant n'est plus amplifié). Délai entre l'appui et le retour au mode normal : ____ s.
+- [ ] En pause, une vidéo qui joue ne réveille rien ; la sortie par défaut de Windows n'a pas changé ; aucun bandeau ni bulle.
+- [ ] Réactiver (bouton, puis par le menu de l'icône) : le son revient sans clic. Délai : ____ s.
+- [ ] Veille : vidéo en pause pendant plus de 3 s → l'état passe à « En veille (pas de son) » (icône bleue) et les prothèses repassent en mode normal.
+- [ ] Reprise : relancer la vidéo → le son revient seul. **Mesurer** le délai de reprise (____ s) et le début de son perdu (____ s, par exemple en relançant une phrase connue). Gênant ? oui / non. Si oui, essayer une durée plus longue (⚙) : valeur retenue ____ s.
+- [ ] Teams : pendant un appel, les silences de l'interlocuteur font-ils passer en veille (début de phrase coupé) ? oui / non. Si oui, noter s'il vaut mieux décocher la case pendant les appels.
+- [ ] Après 10 minutes avec plusieurs veilles et reprises : ⚙ → Diagnostic, « Sauts (dérive) » et « Silences comblés » restent faibles : ____ / ____.
+- [ ] Relancer l'app après une pause : les prothèses sont actives (la pause n'est pas mémorisée).
+
 ## Teams
 - [ ] **Vrai appel Teams** : la voix ne baisse pas quand l'appel démarre.
 - [ ] Atténuation de Teams pendant un appel : les autres sons (musique, vidéo) ne sont pas baissés de 80 % dans les prothèses ; si la voix de l'interlocuteur baisse au début de l'appel, le noter.

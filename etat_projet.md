@@ -11,9 +11,13 @@
 - [x] Moteur, traitement du son, réglages et préréglages, contrôles et fenêtre principale (tâches 1 à 12), testés par `scripts\verify.ps1`.
 - [x] Tâche 13 : icône près de l'horloge (`TrayController`), instance unique (`SingleInstance`), raccourcis Démarrage et Bureau (`StartupShortcut`), point d'entrée `App.Run`, lanceur `AudioProtheses.ps1`, installeur `Install.ps1`, paquet `scripts\Package.ps1` (zip dans `dist\`), mode d'emploi `LISEZMOI.md`, liste de recette `docs\recette.md`. Tests : `ShellTests.StartupShortcutCreateAndRemove`, `ShellTests.DesktopShortcutHasNoMinimized`, `ShellTests.SingleInstanceIsExclusive`.
 
+- [x] Pause et veille des prothèses (branche `agent/coupure`) : bouton « Prothèses : actives / en pause » + menu de l'icône ; veille automatique après 3 s sous −60 dBFS crête (réglable 1–60 s, `settings.ini`) ; le client de rendu WASAPI est libéré (pas seulement du silence), la capture continue. Logique pure `SilenceGate`, testée ; test matériel `EngineTests.IdleCutReleasesAndReopensRender` (−100 dB, PC de dev : réveil en ~0,3 s, aucun saut compté).
+
 ## Reste à faire
 - [ ] Relecture de fin de branche (`reviewer`, `REVIEW.md`), puis fusion dans `main`.
 - [ ] Recette sur le PC pro : `docs\recette.md` (icône, menu, bulles, fenêtre ramenée au premier plan, vrai appel Teams, Bluetooth, démarrage après redémarrage, veille). Rien de cela n'a pu être constaté sur le PC de dev.
+- [ ] Recette pause/veille des prothèses (`docs\recette.md`, section dédiée) : vérifier que **les prothèses repassent bien en mode normal** quand l'envoi s'arrête (pause et veille), **mesurer le délai de reprise et le début de son perdu**, et voir si les silences d'un appel Teams déclenchent la veille. Sur le PC de dev, seule la libération/réouverture du client de rendu (Realtek, −100 dB) a été vérifiée, pas le comportement Bluetooth.
+- [ ] Relecture de fin de branche `agent/coupure` (`reviewer`), puis fusion.
 
 ## Points ouverts
 - Captures d'écran de l'app du Store « Equalizer & Surround SoundFx » attendues de Jean-Luc pour la mise en page.
