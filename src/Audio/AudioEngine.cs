@@ -40,6 +40,7 @@ namespace AudioProtheses.Audio
         private static readonly Guid IidAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
         private static readonly Guid IidAudioCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
         private static readonly Guid IidAudioRenderClient = new Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2");
+        private static readonly Guid IidEndpointVolume = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
         private static readonly Guid SubtypeIeeeFloat = new Guid("00000003-0000-0010-8000-00aa00389b71");
 
         private const string MsgStopped = "Arrêté";
@@ -74,6 +75,9 @@ namespace AudioProtheses.Audio
         private string formatText = "";
         private double latencyMs;
         private bool outputIsHandsFree;
+        private bool outputMuted;
+        private double outputVolume = -1;
+        private bool outputVolumeKnown;
 
         // Fil audio seulement.
         private OpenStream stream;
@@ -239,6 +243,9 @@ namespace AudioProtheses.Audio
                 st.Drops = dropsBase + streamDrops;
                 st.LatencyMs = latencyMs;
                 st.OutputIsHandsFree = outputIsHandsFree;
+                st.OutputVolumeKnown = outputVolumeKnown;
+                st.OutputMuted = outputVolumeKnown && outputMuted;
+                st.OutputVolume = outputVolumeKnown ? outputVolume : -1;
             }
             return st;
         }
@@ -290,6 +297,7 @@ namespace AudioProtheses.Audio
             public IMMDeviceEnumerator Enumerator;
             public IMMDevice CaptureDevice;
             public IMMDevice RenderDevice;
+            public IAudioEndpointVolume EndpointVolume;   // null : volume Windows illisible (état « inconnu »)
             public IAudioClient CaptureClient;
             public IAudioClient RenderClient;
             public IAudioCaptureClient Capture;
@@ -528,6 +536,7 @@ namespace AudioProtheses.Audio
                             if (HandleFault(ex)) retryAt = clock.ElapsedMilliseconds + RetryAfterFaultMs;
                         }
                     }
+                    PublishOutputVolume();
                 }
 
                 s = stream;
@@ -704,6 +713,7 @@ namespace AudioProtheses.Audio
                     s.RenderDevice.GetId(out s.RenderId);
                     // Garde anti-larsen, sur les ID réels, avant d'activer quoi que ce soit.
                     if (IsLoopRisk(mode, s.CaptureId, s.RenderId)) throw new LoopRiskException();
+                    s.EndpointVolume = TryActivateEndpointVolume(s.RenderDevice);
                 }
                 s.CaptureClient = ActivateClient(s.CaptureDevice);
 
@@ -800,6 +810,63 @@ namespace AudioProtheses.Audio
                 throw new InvalidCastException("IAudioClient indisponible");
             }
             return client;
+        }
+
+        // Un échec n'est pas une erreur : le volume Windows reste « inconnu » et le son continue.
+        private static IAudioEndpointVolume TryActivateEndpointVolume(IMMDevice device)
+        {
+            object o = null;
+            try
+            {
+                Guid iid = IidEndpointVolume;
+                device.Activate(ref iid, ClsctxAll, IntPtr.Zero, out o);
+                IAudioEndpointVolume v = o as IAudioEndpointVolume;
+                if (v == null) Release(o);
+                return v;
+            }
+            catch (Exception)
+            {
+                Release(o);
+                return null;
+            }
+        }
+
+        /// <summary>Vrai si la lecture du volume Windows est possible ; muted et volume (0 à 1) ne valent que dans ce cas.</summary>
+        private static bool TryReadEndpointVolume(IAudioEndpointVolume v, out bool muted, out double volume)
+        {
+            muted = false;
+            volume = -1;
+            if (v == null) return false;
+            try
+            {
+                bool m;
+                float level;
+                v.GetMute(out m);
+                v.GetMasterVolumeLevelScalar(out level);
+                if (float.IsNaN(level)) return false;
+                muted = m;
+                volume = level < 0f ? 0.0 : (level > 1f ? 1.0 : level);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;   // périphérique parti ou refus : « inconnu », le flux n'est pas touché
+            }
+        }
+
+        // Fil audio, au rythme de la supervision (1 s) : jamais dans la boucle de pompage.
+        private void PublishOutputVolume()
+        {
+            OpenStream s = stream;
+            bool muted;
+            double volume;
+            bool known = TryReadEndpointVolume(s != null ? s.EndpointVolume : null, out muted, out volume);
+            lock (sync)
+            {
+                outputVolumeKnown = known;
+                outputMuted = muted;
+                outputVolume = volume;
+            }
         }
 
         private static object GetService(IAudioClient client, Guid iidValue)
@@ -994,6 +1061,9 @@ namespace AudioProtheses.Audio
                 if (s.Latency != null) dropsBase += s.Latency.Drops;
                 streamDrops = 0;
                 latencyMs = 0;
+                outputVolumeKnown = false;
+                outputMuted = false;
+                outputVolume = -1;
             }
             Close(s);
         }
@@ -1008,6 +1078,7 @@ namespace AudioProtheses.Audio
             {
                 try { s.RenderClient.Stop(); } catch (Exception) { }
             }
+            Release(s.EndpointVolume); s.EndpointVolume = null;
             Release(s.Render); s.Render = null;
             Release(s.Capture); s.Capture = null;
             Release(s.RenderClient); s.RenderClient = null;

@@ -217,6 +217,52 @@ namespace AudioProtheses.Tests
             }
         }
 
+        public static void OutputVolumeWarningText()
+        {
+            string muted = MainForm.OutputVolumeWarning(true, true, 0.8);
+            Check.True(muted != null && muted.Contains("est coupée dans Windows"), "coupée : « est coupée »");
+            Check.True(muted.Contains("tu n'entends rien") && muted.Contains("réactive le son"), "coupée : consigne complète");
+            string zero = MainForm.OutputVolumeWarning(true, false, 0.0);
+            Check.True(zero != null && zero.Contains("est à 0 dans Windows"), "volume 0 : « est à 0 »");
+            Check.True(MainForm.OutputVolumeWarning(true, false, 0.01) != null, "volume 0,01 : avertissement");
+            Check.True(MainForm.OutputVolumeWarning(true, false, 0.02) == null, "volume 0,02 : rien");
+            Check.True(MainForm.OutputVolumeWarning(true, false, 1.0) == null, "volume normal : rien");
+            Check.True(MainForm.OutputVolumeWarning(false, true, -1) == null, "inconnu : rien, même si le drapeau dit coupé");
+            Check.True(MainForm.OutputVolumeWarning(false, false, 0) == null, "inconnu à 0 : rien");
+        }
+
+        public static void MutedOutputShowsBannerThenClears()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText == null, "pas de bandeau quand le son passe");
+                r.Engine.OutputMuted = true;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText != null && r.Form.BannerText.Contains("est coupée"), "bandeau présent après un tick");
+                r.Engine.OutputMuted = false;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText == null, "bandeau disparu une fois le son rétabli");
+                r.Engine.OutputVolume = 0;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText != null && r.Form.BannerText.Contains("est à 0"), "bandeau à volume 0");
+                r.Engine.OutputVolumeKnown = false;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText == null, "volume inconnu : pas de bandeau");
+            }
+        }
+
+        public static void DiagnosticShowsWindowsVolume()
+        {
+            AppSettings s = new AppSettings();
+            FakeEngine e = new FakeEngine();
+            Check.True(SettingsDialog.BuildDiagnostic(e, s).Contains("Volume Windows de la sortie : 100 %"), "100 %");
+            e.OutputMuted = true;
+            Check.True(SettingsDialog.BuildDiagnostic(e, s).Contains("Volume Windows de la sortie : coupée"), "coupée");
+            e.OutputVolumeKnown = false;
+            Check.True(SettingsDialog.BuildDiagnostic(e, s).Contains("Volume Windows de la sortie : inconnu"), "inconnu");
+        }
+
         public static void SettingsDialogAutoStartAndRestore()
         {
             AppSettings s = new AppSettings();

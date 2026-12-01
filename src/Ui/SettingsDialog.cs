@@ -190,6 +190,11 @@ namespace AudioProtheses.Ui
                 sb.AppendLine("Réduction du compresseur : " + st.CompressorReductionDb.ToString("F1", inv) + " dB");
                 sb.AppendLine("Réduction du limiteur : " + st.LimiterReductionDb.ToString("F1", inv) + " dB");
                 sb.AppendLine("Sortie en mains libres : " + (st.OutputIsHandsFree ? "oui" : "non"));
+                string vol;
+                if (!st.OutputVolumeKnown) vol = "inconnu";
+                else if (st.OutputMuted) vol = "coupée";
+                else vol = Math.Round(st.OutputVolume * 100).ToString("F0", inv) + " %";
+                sb.AppendLine("Volume Windows de la sortie : " + vol);
             }
             else
             {

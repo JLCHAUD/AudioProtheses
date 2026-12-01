@@ -237,6 +237,7 @@ namespace AudioProtheses.Ui
         private string saveError;
         private bool bannerShown;
         private bool lastHandsFree;
+        private string lastVolumeWarning;
         private bool allowClose;
         private double inHold = -120, outHold = -120;
 
@@ -453,6 +454,21 @@ namespace AudioProtheses.Ui
 
         internal bool UiTimerRunning { get { return uiTimer.Enabled; } }
 
+        /// <summary>Le texte du bandeau tel qu'affiché, ou null s'il est caché (Visible dépend de la fenêtre : on lit l'état voulu).</summary>
+        internal string BannerText { get { return bannerShown ? banner.Text : null; } }
+
+        /// <summary>Le texte d'avertissement quand la sortie est coupée ou à 0 dans Windows, sinon null (fonction pure).</summary>
+        internal static string OutputVolumeWarning(bool known, bool muted, double volume)
+        {
+            if (!known) return null;
+            string what;
+            if (muted) what = "coupée";
+            else if (volume <= 0.01) what = "à 0";
+            else return null;
+            return "La sortie des prothèses est " + what + " dans Windows : tu n'entends rien. "
+                + "Paramètres → Système → Son → clique sur tes prothèses et réactive le son.";
+        }
+
         internal void UpdateTimerState(bool visible)
         {
             uiTimer.Enabled = visible;
@@ -475,6 +491,7 @@ namespace AudioProtheses.Ui
             if (st != null)
             {
                 lastHandsFree = st.OutputIsHandsFree;
+                lastVolumeWarning = OutputVolumeWarning(st.OutputVolumeKnown, st.OutputMuted, st.OutputVolume);
                 inHold = Math.Max(st.InPeakDb, inHold - 3.0);
                 outHold = Math.Max(st.OutPeakDb, outHold - 3.0);
                 meterIn.ValueDb = inHold;
@@ -532,6 +549,8 @@ namespace AudioProtheses.Ui
             if (state == EngineState.LoopPrevented)
                 text = "Les prothèses sont la sortie par défaut de Windows : l'envoi est suspendu pour éviter le larsen. "
                     + "Mets les haut-parleurs du PC en sortie par défaut (ou coche « Remettre automatiquement… » dans les paramètres).";
+            else if (state == EngineState.Running && lastVolumeWarning != null)
+                text = lastVolumeWarning;   // plus haut que « mains libres » : tant qu'elle est coupée, rien ne s'entend
             else if (lastHandsFree)
                 text = "Sortie en mode mains libres : son de mauvaise qualité. Dans Teams, choisis le micro du PC.";
             bool show = text != null;

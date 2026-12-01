@@ -170,6 +170,27 @@ namespace AudioProtheses.Tests
                 + ", latence " + stats.LatencyMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms");
         }
 
+        // Lecture seule : aucun réglage de Windows n'est modifié, aucun son n'est joué.
+        [Device]
+        public static void OutputVolumeBecomesKnown()
+        {
+            AudioEngine engine = new AudioEngine(TestMode.SameDeviceMuted);
+            try
+            {
+                Check.True(!engine.GetStats().OutputVolumeKnown, "inconnu avant le démarrage");
+                engine.Start();
+                bool known = WaitFor(delegate { return engine.GetStats().OutputVolumeKnown; }, 3000);
+                EngineStats s = engine.GetStats();
+                Check.True(known && s.OutputVolumeKnown, "volume Windows connu en moins de 3 s (" + engine.StatusMessage + ")");
+                Check.True(s.OutputVolume >= 0 && s.OutputVolume <= 1, "volume entre 0 et 1 (" + s.OutputVolume + ")");
+            }
+            finally
+            {
+                engine.Stop();
+            }
+            Check.True(!engine.GetStats().OutputVolumeKnown, "inconnu après l'arrêt");
+        }
+
         [Device]
         public static void StartStopTwiceIsSafe()
         {

@@ -11,6 +11,11 @@ namespace AudioProtheses.Tests
         public string OutputId;
         public int ApplyCount;
 
+        // Volume Windows de la sortie simulée : par défaut 100 %, non coupée, connue.
+        public bool OutputMuted;
+        public double OutputVolume = 1;
+        public bool OutputVolumeKnown = true;
+
         private bool bypass;
         private string restoreCandidateId;
 
@@ -73,6 +78,9 @@ namespace AudioProtheses.Tests
             s.Drops = 0;
             s.LatencyMs = 30;
             s.OutputIsHandsFree = false;
+            s.OutputVolumeKnown = OutputVolumeKnown;
+            s.OutputMuted = OutputMuted;
+            s.OutputVolume = OutputVolume;
             return s;
         }
 

@@ -124,6 +124,32 @@ namespace AudioProtheses.Interop
         void SetDuckingPreference([MarshalAs(UnmanagedType.Bool)] bool optOut);
     }
 
+    // Volume et coupure d'un périphérique (audioendpoints.h). L'app ne fait que LIRE : GetMasterVolumeLevelScalar
+    // et GetMute ont leur vraie signature ; les autres gardent l'ordre de la table virtuelle et ne sont jamais appelées.
+    // Tailles : GUID* = IntPtr, UINT = uint, float par valeur = float (4 octets), BOOL = 4 octets.
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioEndpointVolume
+    {
+        void RegisterControlChangeNotify(IntPtr notify);
+        void UnregisterControlChangeNotify(IntPtr notify);
+        void GetChannelCount(IntPtr channelCount);
+        void SetMasterVolumeLevel(float levelDb, IntPtr eventContext);
+        void SetMasterVolumeLevelScalar(float level, IntPtr eventContext);
+        void GetMasterVolumeLevel(IntPtr levelDb);
+        void GetMasterVolumeLevelScalar(out float level);
+        void SetChannelVolumeLevel(uint channel, float levelDb, IntPtr eventContext);
+        void SetChannelVolumeLevelScalar(uint channel, float level, IntPtr eventContext);
+        void GetChannelVolumeLevel(uint channel, IntPtr levelDb);
+        void GetChannelVolumeLevelScalar(uint channel, IntPtr level);
+        void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, IntPtr eventContext);
+        void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+        void GetVolumeStepInfo(IntPtr step, IntPtr stepCount);
+        void VolumeStepUp(IntPtr eventContext);
+        void VolumeStepDown(IntPtr eventContext);
+        void QueryHardwareSupport(IntPtr hardwareSupportMask);
+        void GetVolumeRange(IntPtr minDb, IntPtr maxDb, IntPtr incrementDb);
+    }
+
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
     internal class MMDeviceEnumeratorCom { }
 }

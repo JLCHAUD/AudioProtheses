@@ -21,6 +21,9 @@ namespace AudioProtheses.Audio
         public long Drops;
         public double LatencyMs;
         public bool OutputIsHandsFree;
+        public bool OutputMuted;             // la sortie ouverte est coupée dans Windows (valide seulement si OutputVolumeKnown)
+        public double OutputVolume = -1;     // volume Windows de la sortie, 0 à 1 ; -1 si inconnu
+        public bool OutputVolumeKnown;       // faux : lecture impossible (mode test sans rendu, activation refusée, flux fermé)
     }
 
     /// <summary>

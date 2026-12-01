@@ -18,6 +18,9 @@ namespace AudioProtheses.Ui
         private double b0, b1, b2, lp;
         private bool bypass;
 
+        // Pour la vérification visuelle : simuler une sortie coupée dans Windows.
+        internal bool SimulateMuted;
+
         public void Start() { }
         public void Stop() { }
         public void SetOutputDevice(string id) { }
@@ -58,6 +61,9 @@ namespace AudioProtheses.Ui
             s.Drops = 0;
             s.LatencyMs = 31.5;
             s.OutputIsHandsFree = false;
+            s.OutputVolumeKnown = true;
+            s.OutputMuted = SimulateMuted;
+            s.OutputVolume = 1;
             return s;
         }
 
@@ -108,7 +114,7 @@ namespace AudioProtheses.Ui
             catch (UnauthorizedAccessException) { }
         }
 
-        private static MainForm Build(string dir, bool tenBands)
+        private static MainForm Build(string dir, bool tenBands, bool muted)
         {
             AppSettings s = new AppSettings();
             s.OutputDeviceId = "preview-aids";
@@ -117,7 +123,9 @@ namespace AudioProtheses.Ui
             s.CurrentPreset = "Graves +";
             s.Chain = new PresetStore(dir).Find("Graves +").Chain.Clone();
             s.PresetModified = true;
-            return new MainForm(new PreviewEngine(), s, new PresetStore(dir), dir, FakeOutputs);
+            PreviewEngine engine = new PreviewEngine();
+            engine.SimulateMuted = muted;
+            return new MainForm(engine, s, new PresetStore(dir), dir, FakeOutputs);
         }
 
         /// <summary>Appelle exit dès que la fenêtre devient invisible (testable sans boucle de messages).</summary>
@@ -132,7 +140,7 @@ namespace AudioProtheses.Ui
             try
             {
                 Application.EnableVisualStyles();
-                using (MainForm f = Build(dir, false))
+                using (MainForm f = Build(dir, false, false))
                 {
                     f.StartPosition = FormStartPosition.CenterScreen;
                     // La croix cache la fenêtre au lieu de la fermer : on quitte la boucle quand elle se cache.
@@ -149,12 +157,18 @@ namespace AudioProtheses.Ui
         /// <summary>Construit la même fenêtre sans l'afficher, la dimensionne et l'enregistre en PNG.</summary>
         internal static void RenderToPng(string path, int w, int h, bool tenBands)
         {
+            RenderToPng(path, w, h, tenBands, false);
+        }
+
+        /// <summary>Idem, avec la sortie des prothèses simulée coupée dans Windows (bandeau d'avertissement).</summary>
+        internal static void RenderToPng(string path, int w, int h, bool tenBands, bool muted)
+        {
             string dir = NewTempDir();
             try
             {
                 try { Application.EnableVisualStyles(); }
                 catch (InvalidOperationException) { }
-                using (MainForm f = Build(dir, tenBands))
+                using (MainForm f = Build(dir, tenBands, muted))
                 {
                     // Une fenêtre jamais affichée ne dessine pas ses enfants (WM_PRINT) : on l'affiche
                     // totalement transparente, hors de la barre des tâches, le temps de la capture.
