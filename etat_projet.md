@@ -10,9 +10,11 @@
 - [x] Spec de l'étape 1 validée par Jean-Luc (2026-11-30) ; plan : `docs\superpowers\plans\2026-11-30-etape1.md` (13 tâches), branche `agent/etape1`.
 - [x] Moteur, traitement du son, réglages et préréglages, contrôles et fenêtre principale (tâches 1 à 12), testés par `scripts\verify.ps1`.
 - [x] Tâche 13 : icône près de l'horloge (`TrayController`), instance unique (`SingleInstance`), raccourcis Démarrage et Bureau (`StartupShortcut`), point d'entrée `App.Run`, lanceur `AudioProtheses.ps1`, installeur `Install.ps1`, paquet `scripts\Package.ps1` (zip dans `dist\`), mode d'emploi `LISEZMOI.md`, liste de recette `docs\recette.md`. Tests : `ShellTests.StartupShortcutCreateAndRemove`, `ShellTests.DesktopShortcutHasNoMinimized`, `ShellTests.SingleInstanceIsExclusive`.
+- [x] Égaliseur adouci (branche `agent/egaliseur-doux`) : Q 4,32 → 2, correction d'interaction entre bandes (`src\Dsp\EqCorrection.cs`) ; plateau sans bosses, réponse aux centres = curseurs. Tests : `tests\EqCorrectionTests.cs`.
 
 ## Reste à faire
 - [ ] Relecture de fin de branche (`reviewer`, `REVIEW.md`), puis fusion dans `main`.
+- [ ] Recette sur le PC pro : écouter l'égaliseur adouci (bandes larges Q = 2 + correction d'interaction entre bandes) et vérifier les préréglages existants (Plat, Graves +, Voix claire, Teams, préréglages personnels) — `docs\recette.md`, section Son.
 - [ ] Recette sur le PC pro : `docs\recette.md` (icône, menu, bulles, fenêtre ramenée au premier plan, vrai appel Teams, Bluetooth, démarrage après redémarrage, veille). Rien de cela n'a pu être constaté sur le PC de dev.
 
 ## Points ouverts
