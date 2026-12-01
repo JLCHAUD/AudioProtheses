@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 using AudioProtheses.Ui;
 
 namespace AudioProtheses.Tests
@@ -85,18 +86,56 @@ namespace AudioProtheses.Tests
 
         public static void SingleInstanceIsExclusive()
         {
-            SingleInstance first = SingleInstance.TryAcquire();
-            Check.True(first != null, "premier TryAcquire (aucune app AudioProtheses ne doit tourner)");
+            // Noms uniques : le test ne dépend pas de l'application qui tourne peut-être sur ce PC.
+            string id = Guid.NewGuid().ToString("N");
+            string mutexName = "Local\\AudioProthesesTest.Single." + id;
+            string showName = "Local\\AudioProthesesTest.Show." + id;
+
+            // 1. Dans le processus : le second refuse (garde statique), puis réussit après Dispose.
+            SingleInstance first = SingleInstance.TryAcquire(mutexName, showName);
+            Check.True(first != null, "premier TryAcquire");
             try
             {
-                SingleInstance second = SingleInstance.TryAcquire();
+                SingleInstance second = SingleInstance.TryAcquire(mutexName, showName);
                 Check.True(second == null, "second TryAcquire refusé");
                 if (second != null) second.Dispose();
             }
             finally { first.Dispose(); }
-            SingleInstance third = SingleInstance.TryAcquire();
-            Check.True(third != null, "TryAcquire après Dispose");
-            if (third != null) third.Dispose();
+            SingleInstance again = SingleInstance.TryAcquire(mutexName, showName);
+            Check.True(again != null, "TryAcquire après Dispose");
+            if (again != null) again.Dispose();
+
+            // 2. Le mutex lui-même : tenu par un autre fil, il doit faire refuser TryAcquire.
+            string otherName = "Local\\AudioProthesesTest.Other." + id;
+            ManualResetEvent held = new ManualResetEvent(false);
+            ManualResetEvent release = new ManualResetEvent(false);
+            Thread holder = new Thread(delegate()
+            {
+                bool createdNew;
+                using (Mutex m = new Mutex(true, otherName, out createdNew))
+                {
+                    held.Set();
+                    release.WaitOne();
+                    m.ReleaseMutex();
+                }
+            });
+            holder.Start();
+            try
+            {
+                Check.True(held.WaitOne(5000), "l'autre fil tient le mutex");
+                SingleInstance blocked = SingleInstance.TryAcquire(otherName, showName);
+                bool refused = blocked == null;
+                if (blocked != null) blocked.Dispose();
+                Check.True(refused, "TryAcquire refusé quand un autre fil tient le mutex");
+            }
+            finally
+            {
+                release.Set();
+                holder.Join(5000);
+            }
+            SingleInstance afterRelease = SingleInstance.TryAcquire(otherName, showName);
+            Check.True(afterRelease != null, "TryAcquire réussit quand l'autre fil a libéré");
+            if (afterRelease != null) afterRelease.Dispose();
         }
     }
 }

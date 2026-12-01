@@ -51,6 +51,13 @@ namespace AudioProtheses.Ui
             IntPtr handle = form.Handle;   // la poignée existe même si la fenêtre reste cachée : BeginInvoke en dépend
 
             bool exiting = false;
+            bool engineStopped = false;
+            Action stopEngine = delegate()
+            {
+                if (engineStopped) return;   // un seul Stop (il attend jusqu'à 2 s)
+                engineStopped = true;
+                try { engine.Stop(); } catch (Exception ex) { LogError(ex); }
+            };
             TrayController tray = null;
             Action quit = delegate()
             {
@@ -58,7 +65,7 @@ namespace AudioProtheses.Ui
                 exiting = true;
                 form.AllowClose();
                 try { form.FlushSave(); } catch (Exception ex) { LogError(ex); }
-                try { engine.Stop(); } catch (Exception ex) { LogError(ex); }
+                stopEngine();
                 if (tray != null) tray.Dispose();
                 Application.ExitThread();
             };
@@ -84,7 +91,7 @@ namespace AudioProtheses.Ui
             finally
             {
                 try { if (!form.IsDisposed) form.FlushSave(); } catch (Exception ex) { LogError(ex); }
-                try { engine.Stop(); } catch (Exception ex) { LogError(ex); }
+                stopEngine();
                 tray.Dispose();
                 if (!form.IsDisposed) form.Dispose();
             }

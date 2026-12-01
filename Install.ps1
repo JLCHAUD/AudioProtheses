@@ -3,8 +3,8 @@
 # Aucun droit administrateur : seuls le Bureau et le dossier Démarrage de l'utilisateur sont touchés.
 param(
     [switch]$SansDemarrageAuto,
-    [string]$DossierBureau = [Environment]::GetFolderPath('Desktop'),
-    [string]$DossierDemarrage = [Environment]::GetFolderPath('Startup')
+    [Parameter(DontShow)][string]$DossierBureau = [Environment]::GetFolderPath('Desktop'),
+    [Parameter(DontShow)][string]$DossierDemarrage = [Environment]::GetFolderPath('Startup')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,11 +27,11 @@ try {
     # 3. Raccourcis.
     [AudioProtheses.Ui.StartupShortcut]::CreateDesktop($appDir, $DossierBureau)
     Write-Host ('[3/3] Raccourci créé sur le Bureau : ' + (Join-Path $DossierBureau 'AudioProtheses.lnk'))
+    [AudioProtheses.Ui.StartupShortcut]::Set((-not $SansDemarrageAuto), $appDir, $DossierDemarrage)
     if ($SansDemarrageAuto) {
-        Write-Host '      Démarrage automatique : non demandé (option -SansDemarrageAuto).'
+        Write-Host '      Démarrage automatique : désactivé (raccourci retiré s''il existait).'
     } else {
-        [AudioProtheses.Ui.StartupShortcut]::Set($true, $appDir, $DossierDemarrage)
-        Write-Host ('      Démarrage automatique activé : ' + (Join-Path $DossierDemarrage 'AudioProtheses.lnk'))
+        Write-Host ('      Démarrage automatique : activé : ' + (Join-Path $DossierDemarrage 'AudioProtheses.lnk'))
         Write-Host '      (Tu peux le désactiver dans la fenêtre, bouton des paramètres.)'
     }
 } catch {

@@ -53,7 +53,8 @@ namespace AudioProtheses.Ui
             itemBypass.Click += delegate(object s, EventArgs e) { form.ToggleBypass(); };
             itemPresets = new ToolStripMenuItem("Préréglages");
             itemQuit = new ToolStripMenuItem("Quitter");
-            itemQuit.Click += delegate(object s, EventArgs e) { this.quit(); };
+            // Différé : « Quitter » dispose le menu, ce qui ne doit pas se faire pendant le clic de l'un de ses éléments.
+            itemQuit.Click += delegate(object s, EventArgs e) { form.BeginInvoke(new MethodInvoker(this.quit)); };
             menu.Items.Add(itemOpen);
             menu.Items.Add(itemBypass);
             menu.Items.Add(itemPresets);

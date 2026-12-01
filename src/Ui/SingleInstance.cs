@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace AudioProtheses.Ui
@@ -10,16 +11,20 @@ namespace AudioProtheses.Ui
         private const string ShowName = "Local\\AudioProtheses.Show";
 
         private static readonly object gate = new object();
-        private static bool heldInProcess;
+        // Noms de mutex tenus par ce processus : un Mutex est récursif sur un même fil, donc un second
+        // TryAcquire du même fil réussirait à tort sans cette garde. Les autres processus et fils passent par le mutex.
+        private static readonly HashSet<string> heldInProcess = new HashSet<string>();
 
+        private readonly string mutexName;
         private readonly Mutex mutex;
         private readonly EventWaitHandle showEvent;
         private readonly ManualResetEvent stopEvent = new ManualResetEvent(false);
         private Thread listener;
         private bool disposed;
 
-        private SingleInstance(Mutex m, EventWaitHandle e)
+        private SingleInstance(string name, Mutex m, EventWaitHandle e)
         {
+            mutexName = name;
             mutex = m;
             showEvent = e;
         }
@@ -27,11 +32,17 @@ namespace AudioProtheses.Ui
         /// <summary>Renvoie l'instance si personne d'autre ne tourne, sinon null.</summary>
         public static SingleInstance TryAcquire()
         {
+            return TryAcquire(MutexName, ShowName);
+        }
+
+        /// <summary>Variante à noms libres (tests : noms uniques, sans toucher à l'application qui tourne).</summary>
+        internal static SingleInstance TryAcquire(string mutexName, string showName)
+        {
             lock (gate)
             {
-                if (heldInProcess) return null;
+                if (heldInProcess.Contains(mutexName)) return null;
                 bool createdNew;
-                Mutex m = new Mutex(true, MutexName, out createdNew);
+                Mutex m = new Mutex(true, mutexName, out createdNew);
                 bool owned = createdNew;
                 if (!createdNew)
                 {
@@ -45,9 +56,9 @@ namespace AudioProtheses.Ui
                     return null;
                 }
                 bool newEvent;
-                EventWaitHandle ev = new EventWaitHandle(false, EventResetMode.AutoReset, ShowName, out newEvent);
-                heldInProcess = true;
-                return new SingleInstance(m, ev);
+                EventWaitHandle ev = new EventWaitHandle(false, EventResetMode.AutoReset, showName, out newEvent);
+                heldInProcess.Add(mutexName);
+                return new SingleInstance(mutexName, m, ev);
             }
         }
 
@@ -109,7 +120,7 @@ namespace AudioProtheses.Ui
             mutex.Close();
             showEvent.Close();
             stopEvent.Close();
-            lock (gate) { heldInProcess = false; }
+            lock (gate) { heldInProcess.Remove(mutexName); }
         }
     }
 }

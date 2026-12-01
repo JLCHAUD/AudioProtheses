@@ -5,22 +5,20 @@ AudioProtheses prend le son de ton PC (Teams, vidéos, musique), le règle avec 
 ## 1. Installation
 
 1. Copie le fichier `AudioProtheses-aaaa-mm-jj.zip` sur le PC, puis clic droit → **Extraire tout…**. La messagerie bloque les fichiers `.ps1` : c'est pour cela que tout arrive dans un `.zip`, qui passe sans problème.
-2. Ouvre PowerShell dans le dossier extrait (clic droit sur le dossier → « Ouvrir dans le terminal », ou ouvre PowerShell et va dans le dossier avec `cd`).
+2. Dans le dossier extrait, clique dans la **barre d'adresse** de l'Explorateur, tape `powershell` puis appuie sur Entrée : cela ouvre PowerShell 5.1 directement dans ce dossier.
 3. Débloque les fichiers (Windows les marque « venus d'ailleurs » et refuse de les lancer) :
 
    ```powershell
    Get-ChildItem -Recurse | Unblock-File
    ```
 
-4. Lance l'installation. Soit en console :
+4. Lance l'installation :
 
    ```powershell
-   .\Install.ps1
+   powershell -NoProfile -File .\Install.ps1
    ```
 
-   soit clic droit sur `Install.ps1` → **Exécuter avec PowerShell**.
-
-L'installation débloque les fichiers, vérifie que le programme se compile, crée un raccourci **AudioProtheses** sur le Bureau et active le démarrage automatique (l'app se lance seule à l'ouverture de ta session, réduite près de l'horloge). Pour ne pas avoir le démarrage automatique : `.\Install.ps1 -SansDemarrageAuto`. À la fin, elle te propose de lancer l'app.
+L'installation débloque les fichiers, vérifie que le programme se compile, crée un raccourci **AudioProtheses** sur le Bureau et active le démarrage automatique (l'app se lance seule à l'ouverture de ta session, réduite près de l'horloge). Pour ne pas avoir le démarrage automatique : `powershell -NoProfile -File .\Install.ps1 -SansDemarrageAuto`. À la fin, elle te propose de lancer l'app.
 
 Ne déplace pas le dossier après l'installation : les raccourcis pointent dessus. Si tu le déplaces, relance `Install.ps1`.
 
@@ -64,6 +62,7 @@ Si l'app ne démarre pas du tout, une fenêtre d'erreur s'affiche et le détail 
 
 ## 5. Désinstaller
 
-- Clique droit sur l'icône → **Quitter**.
-- Supprime le raccourci du Bureau et, dans ⚙, décoche « Lancer à l'ouverture de session » (avant de quitter).
-- Supprime le dossier de l'app, et si tu veux aussi tes réglages : `%APPDATA%\AudioProtheses`.
+- Ouvre la fenêtre, clique sur ⚙ et **décoche** « Lancer à l'ouverture de session ».
+- Clic droit sur l'icône près de l'horloge → **Quitter**.
+- Supprime le raccourci AudioProtheses du Bureau.
+- Supprime le dossier de l'app, et, si tu veux aussi tes réglages : `%APPDATA%\AudioProtheses`.
