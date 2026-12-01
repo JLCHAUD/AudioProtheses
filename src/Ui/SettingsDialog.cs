@@ -18,6 +18,8 @@ namespace AudioProtheses.Ui
         private readonly Action<bool> setAutoStart;
         private readonly CheckBox autoStartBox;
         private readonly CheckBox autoRestoreBox;
+        private readonly CheckBox idleCutBox;
+        private readonly NumericUpDown idleSecondsBox;
         private readonly TextBox diagBox;
         private bool loading;
 
@@ -39,7 +41,7 @@ namespace AudioProtheses.Ui
             MinimizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(660, 590);
+            ClientSize = new Size(660, 626);
 
             autoStartBox = MakeCheck("Lancer à l'ouverture de session", s.AutoStart, 16);
             autoStartBox.CheckedChanged += OnAutoStartChanged;
@@ -49,10 +51,39 @@ namespace AudioProtheses.Ui
             autoRestoreBox.CheckedChanged += OnAutoRestoreChanged;
             Controls.Add(autoRestoreBox);
 
+            idleCutBox = MakeCheck("Couper l'envoi quand il n'y a pas de son, après", s.IdleCut, 88);
+            idleCutBox.Width = 364;
+            idleCutBox.CheckedChanged += OnIdleCutChanged;
+            Controls.Add(idleCutBox);
+
+            idleSecondsBox = new NumericUpDown();
+            idleSecondsBox.Minimum = SilenceGate.MinHoldSeconds;
+            idleSecondsBox.Maximum = SilenceGate.MaxHoldSeconds;
+            idleSecondsBox.Value = SilenceGate.ClampHoldSeconds(s.IdleCutSeconds);
+            idleSecondsBox.SetBounds(384, 89, 64, 28);
+            idleSecondsBox.Font = Theme.Font;
+            idleSecondsBox.BackColor = DarkButton.Face;
+            idleSecondsBox.ForeColor = Theme.Text;
+            idleSecondsBox.BorderStyle = BorderStyle.FixedSingle;
+            idleSecondsBox.Enabled = s.IdleCut;
+            idleSecondsBox.AccessibleName = "Secondes de silence avant de couper l'envoi";
+            idleSecondsBox.ValueChanged += OnIdleCutChanged;
+            Controls.Add(idleSecondsBox);
+
+            Label secondsLabel = new Label();
+            secondsLabel.AutoSize = false;
+            secondsLabel.UseMnemonic = false;
+            secondsLabel.SetBounds(456, 88, 188, 30);
+            secondsLabel.Text = "secondes";
+            secondsLabel.TextAlign = ContentAlignment.MiddleLeft;
+            secondsLabel.ForeColor = Theme.Text;
+            secondsLabel.BackColor = Theme.Background;
+            Controls.Add(secondsLabel);
+
             Label note = new Label();
             note.AutoSize = false;
             note.UseMnemonic = false;
-            note.SetBounds(16, 96, 628, 112);
+            note.SetBounds(16, 132, 628, 112);
             note.BackColor = Theme.Panel;
             note.ForeColor = Theme.Text;
             note.Padding = new Padding(12, 8, 12, 8);
@@ -65,7 +96,7 @@ namespace AudioProtheses.Ui
             Label diagTitle = new Label();
             diagTitle.AutoSize = false;
             diagTitle.UseMnemonic = false;
-            diagTitle.SetBounds(16, 222, 628, 26);
+            diagTitle.SetBounds(16, 258, 628, 26);
             diagTitle.Text = "Diagnostic";
             diagTitle.Font = new Font("Segoe UI Semibold", 10f, FontStyle.Regular, GraphicsUnit.Point);
             diagTitle.ForeColor = Theme.Accent;
@@ -80,17 +111,17 @@ namespace AudioProtheses.Ui
             diagBox.BackColor = Theme.Panel;
             diagBox.ForeColor = Theme.Text;
             diagBox.Font = new Font("Consolas", 10f, FontStyle.Regular, GraphicsUnit.Point);
-            diagBox.SetBounds(16, 250, 628, 276);
+            diagBox.SetBounds(16, 286, 628, 276);
             Controls.Add(diagBox);
 
             DarkButton copy = DarkButton.Make("Copier", 110, OnCopyClick);
-            copy.Location = new Point(16, 540);
+            copy.Location = new Point(16, 576);
             Controls.Add(copy);
             DarkButton refresh = DarkButton.Make("Actualiser", 110, delegate(object o, EventArgs e) { RefreshDiagnostic(); });
-            refresh.Location = new Point(16 + 110 + 8, 540);
+            refresh.Location = new Point(16 + 110 + 8, 576);
             Controls.Add(refresh);
             DarkButton close = DarkButton.Make("Fermer", 110, null);
-            close.Location = new Point(660 - 16 - 110, 540);
+            close.Location = new Point(660 - 16 - 110, 576);
             close.DialogResult = DialogResult.Cancel;
             Controls.Add(close);
             CancelButton = close;
@@ -101,6 +132,8 @@ namespace AudioProtheses.Ui
 
         internal CheckBox AutoStartBox { get { return autoStartBox; } }
         internal CheckBox AutoRestoreBox { get { return autoRestoreBox; } }
+        internal CheckBox IdleCutBox { get { return idleCutBox; } }
+        internal NumericUpDown IdleSecondsBox { get { return idleSecondsBox; } }
 
         public string DiagnosticText { get { return diagBox.Text; } }
 
@@ -147,6 +180,23 @@ namespace AudioProtheses.Ui
             engine.SetAutoRestore(on, settings.RestoreCandidateId);
         }
 
+        private void OnIdleCutChanged(object sender, EventArgs e)
+        {
+            if (loading) return;
+            settings.IdleCut = idleCutBox.Checked;
+            settings.IdleCutSeconds = SilenceGate.ClampHoldSeconds((int)idleSecondsBox.Value);
+            idleSecondsBox.Enabled = settings.IdleCut;
+            engine.SetIdleCut(settings.IdleCut, settings.IdleCutSeconds);
+        }
+
+        /// <summary>« En pause », « En veille (pas de son) », « actif » (rendu ouvert) ou « fermé » (fonction pure).</summary>
+        internal static string SendingText(EngineState state, EngineStats st)
+        {
+            if (state == EngineState.Paused) return "En pause";
+            if (state == EngineState.Idle) return "En veille (pas de son)";
+            return st != null && st.RenderOpen ? "actif" : "fermé";
+        }
+
         private void RefreshDiagnostic()
         {
             diagBox.Text = BuildDiagnostic(engine, settings);
@@ -176,7 +226,12 @@ namespace AudioProtheses.Ui
             try { st = engine.GetStats(); }
             catch (Exception) { st = null; }
 
-            sb.AppendLine("État : " + engine.State + " : " + (engine.StatusMessage ?? ""));
+            EngineState state = engine.State;
+            sb.AppendLine("État : " + state + " : " + (engine.StatusMessage ?? ""));
+            sb.AppendLine("Envoi vers les prothèses : " + SendingText(state, st));
+            sb.AppendLine("Coupure quand il n'y a pas de son : " + (s.IdleCut
+                ? "oui, après " + SilenceGate.ClampHoldSeconds(s.IdleCutSeconds).ToString(inv) + " s"
+                : "non"));
             sb.AppendLine("Sortie : " + (string.IsNullOrEmpty(s.OutputDeviceName) ? "(aucune)" : s.OutputDeviceName)
                 + (string.IsNullOrEmpty(s.OutputDeviceId) ? "" : " [" + s.OutputDeviceId + "]"));
             if (st != null)

@@ -322,6 +322,117 @@ namespace AudioProtheses.Tests
             Check.True(SettingsDialog.BuildDiagnostic(e, s).Contains("Volume Windows de la sortie : inconnu"), "inconnu");
         }
 
+        public static void PauseButtonTogglesEngine()
+        {
+            using (Rig r = new Rig())
+            {
+                Check.True(!r.Engine.OutputPaused, "actif au lancement (pause non mémorisée)");
+                Check.Equal(r.Form.PauseButtonText, "Prothèses : actives", "texte du bouton au lancement");
+                Check.True(r.Form.PauseButtonAccessibleName.Contains("actives"), "nom accessible : " + r.Form.PauseButtonAccessibleName);
+                r.Form.ToggleOutputPause();
+                Check.True(r.Engine.OutputPaused, "moteur en pause");
+                Check.Equal(r.Form.PauseButtonText, "Prothèses : en pause", "texte du bouton en pause");
+                Check.True(r.Form.PauseButtonAccessibleName.Contains("en pause"), "nom accessible en pause");
+                r.Form.Tick40();
+                Check.Equal(r.Form.StatusText, AudioEngine.MsgPaused, "ligne d'état en pause");
+                r.Form.ToggleOutputPause();
+                Check.True(!r.Engine.OutputPaused, "moteur réactivé");
+                Check.Equal(r.Form.PauseButtonText, "Prothèses : actives", "texte du bouton réactivé");
+                r.Engine.StateValue = EngineState.Idle;
+                r.Form.Tick40();
+                Check.True(r.Form.StatusText.StartsWith("En veille (pas de son)"), "ligne d'état en veille : " + r.Form.StatusText);
+                Check.Equal(r.Form.PauseButtonText, "Prothèses : actives", "la veille n'est pas une pause");
+            }
+        }
+
+        public static void PauseAndIdleHideBanners()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Engine.OutputMuted = true;
+                r.Engine.OutputIsHandsFree = true;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText != null, "actif et coupée : bandeau");
+                r.Form.ToggleOutputPause();
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText == null, "pause : aucun bandeau : " + r.Form.BannerText);
+                r.Form.ToggleOutputPause();
+                r.Engine.StateValue = EngineState.Idle;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText == null, "veille : aucun bandeau : " + r.Form.BannerText);
+                r.Engine.StateValue = EngineState.Running;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText != null && r.Form.BannerText.Contains("est coupée"), "de nouveau actif : bandeau");
+            }
+        }
+
+        public static void IdleCutSettingReachesEngine()
+        {
+            using (Rig r = new Rig())
+            {
+                Check.True(r.Engine.IdleCutOn, "coupure sans son transmise au moteur (activée par défaut)");
+                Check.Equal(r.Engine.IdleCutSeconds, 3, "durée transmise au moteur");
+            }
+        }
+
+        public static void TrayTextsForPauseAndIdle()
+        {
+            Check.Equal(TrayController.TipText(EngineState.Paused, AudioEngine.MsgPaused, false),
+                "AudioProtheses — En pause : rien n'est envoyé aux prothèses", "infobulle en pause");
+            Check.True(TrayController.TipText(EngineState.Idle, AudioEngine.MsgIdle, false).StartsWith("AudioProtheses — En veille (pas de son)"),
+                "infobulle en veille");
+            Check.True(TrayController.TipText(EngineState.Paused, AudioEngine.MsgPaused, false).Length <= 63, "infobulle ≤ 63 caractères");
+            Check.True(TrayController.TipText(EngineState.Idle, AudioEngine.MsgIdle, false).Length <= 63, "infobulle veille ≤ 63 caractères");
+            Check.Equal(TrayController.PauseMenuText(false), "Mettre les prothèses en pause", "menu, actif");
+            Check.Equal(TrayController.PauseMenuText(true), "Réactiver les prothèses", "menu, en pause");
+            EngineStats muted = new EngineStats(); muted.OutputVolumeKnown = true; muted.OutputMuted = true;
+            bool w = false;
+            Check.True(TrayController.VolumeAlertStep(EngineState.Paused, muted, ref w) == null && !w, "pause : pas de bulle « coupée »");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Idle, muted, ref w) == null && !w, "veille : pas de bulle « coupée »");
+            Check.True(!TrayController.IsProblem(EngineState.Paused), "pause : pas une alerte (pas de bulle)");
+            Check.True(!TrayController.IsProblem(EngineState.Idle), "veille : pas une alerte (pas de bulle)");
+            Check.True(TrayController.IsProblem(EngineState.WaitingForDevice), "attente : alerte");
+            Check.True(Theme.ForState(EngineState.Paused) == Theme.Muted, "pause : gris");
+            Check.True(Theme.ForState(EngineState.Idle) == Theme.Accent, "veille : bleu");
+        }
+
+        public static void SettingsDialogIdleCut()
+        {
+            AppSettings s = new AppSettings();
+            FakeEngine e = new FakeEngine();
+            using (SettingsDialog d = new SettingsDialog(s, e, delegate(bool on) { }))
+            {
+                Check.True(d.IdleCutBox.Checked, "case cochée par défaut");
+                Check.True(d.IdleCutBox.Text.Contains("Couper l'envoi quand il n'y a pas de son"), "libellé");
+                Check.Near((double)d.IdleSecondsBox.Value, 3, 0, "3 s par défaut");
+                Check.Near((double)d.IdleSecondsBox.Minimum, 1, 0, "minimum 1 s");
+                Check.Near((double)d.IdleSecondsBox.Maximum, 60, 0, "maximum 60 s");
+                d.IdleCutBox.Checked = false;
+                Check.True(!s.IdleCut && !e.IdleCutOn, "décochée : réglage et moteur");
+                Check.True(!d.IdleSecondsBox.Enabled, "durée grisée quand la case est décochée");
+                d.IdleCutBox.Checked = true;
+                d.IdleSecondsBox.Value = 5;
+                Check.Equal(s.IdleCutSeconds, 5, "durée mémorisée");
+                Check.True(e.IdleCutOn && e.IdleCutSeconds == 5, "durée transmise au moteur");
+            }
+        }
+
+        public static void DiagnosticShowsSendingState()
+        {
+            AppSettings s = new AppSettings();
+            FakeEngine e = new FakeEngine();
+            string t = SettingsDialog.BuildDiagnostic(e, s);
+            Check.True(t.Contains("Envoi vers les prothèses : actif"), "actif : " + t);
+            Check.True(t.Contains("Coupure quand il n'y a pas de son : oui, après 3 s"), "réglage de veille");
+            e.OutputPaused = true;
+            Check.True(SettingsDialog.BuildDiagnostic(e, s).Contains("Envoi vers les prothèses : En pause"), "en pause");
+            e.OutputPaused = false;
+            e.StateValue = EngineState.Idle;
+            Check.True(SettingsDialog.BuildDiagnostic(e, s).Contains("Envoi vers les prothèses : En veille (pas de son)"), "en veille");
+            s.IdleCut = false;
+            Check.True(SettingsDialog.BuildDiagnostic(e, s).Contains("Coupure quand il n'y a pas de son : non"), "veille désactivée");
+        }
+
         public static void SettingsDialogAutoStartAndRestore()
         {
             AppSettings s = new AppSettings();

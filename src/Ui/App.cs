@@ -45,6 +45,7 @@ namespace AudioProtheses.Ui
             engine.SetOutputDevice(settings.OutputDeviceId);
             engine.SetAutoRestore(settings.AutoRestoreDefault, settings.RestoreCandidateId);
             engine.ApplySettings(settings.Chain);
+            engine.SetIdleCut(settings.IdleCut, settings.IdleCutSeconds);   // la pause manuelle n'est pas mémorisée : actif
 
             MainForm form = new MainForm(engine, settings, presets, dir, new Func<System.Collections.Generic.List<OutputDevice>>(DeviceManager.ListOutputs));
             form.AutoStartAction = delegate(bool on) { StartupShortcut.Set(on, appDir, startupFolder); };

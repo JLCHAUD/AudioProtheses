@@ -30,6 +30,8 @@ namespace AudioProtheses.Ui
                 case EngineState.WaitingForDevice: return Warn;
                 case EngineState.LoopPrevented: return Warn;
                 case EngineState.Error: return Bad;
+                case EngineState.Idle: return Accent;    // veille : normal, rien à faire
+                case EngineState.Paused: return Muted;   // pause voulue par Jean-Luc
                 default: return Muted;
             }
         }

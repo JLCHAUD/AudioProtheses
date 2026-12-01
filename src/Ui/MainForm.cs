@@ -244,7 +244,7 @@ namespace AudioProtheses.Ui
         // Contrôles
         private StatusLine statusLine;
         private ComboBox outputCombo, presetCombo;
-        private DarkButton btnSave, btnSaveAs, btnRename, btnDelete, btnRaw, btnTreated, btnSettings;
+        private DarkButton btnSave, btnSaveAs, btnRename, btnDelete, btnRaw, btnTreated, btnSettings, btnPause;
         private Label banner;
         private EqGraph eqGraph;
         private DarkButton btnView31, btnView10, btnFlat;
@@ -299,6 +299,7 @@ namespace AudioProtheses.Ui
 
             // Le moteur reçoit les réglages mémorisés dès l'ouverture.
             engine.ApplySettings(settings.Chain.Clone());
+            engine.SetIdleCut(settings.IdleCut, settings.IdleCutSeconds);
             RefreshStatus(null);
         }
 
@@ -370,6 +371,44 @@ namespace AudioProtheses.Ui
         {
             engine.Bypass = !engine.Bypass;
             RefreshBypassButtons();
+        }
+
+        /// <summary>Met les prothèses en pause (plus aucun flux, le lien Bluetooth peut se fermer) ou les réactive.</summary>
+        public void ToggleOutputPause()
+        {
+            engine.OutputPaused = !engine.OutputPaused;
+            RefreshStatus(null);
+        }
+
+        public bool OutputPaused
+        {
+            get { return engine.OutputPaused; }
+        }
+
+        internal static string PauseButtonLabel(bool paused)
+        {
+            return paused ? "Prothèses : en pause" : "Prothèses : actives";
+        }
+
+        internal string PauseButtonText { get { return btnPause.Text; } }
+
+        internal string PauseButtonAccessibleName { get { return btnPause.AccessibleName; } }
+
+        internal string StatusText { get { return statusLine.Message; } }
+
+        private void RefreshPauseButton()
+        {
+            bool paused = engine.OutputPaused;
+            string text = PauseButtonLabel(paused);
+            if (btnPause.Text != text)
+            {
+                btnPause.Text = text;
+                btnPause.AccessibleName = text;
+                btnPause.AccessibleDescription = paused
+                    ? "Rien n'est envoyé aux prothèses. Appuie pour les réactiver."
+                    : "Le son est envoyé aux prothèses. Appuie pour les mettre en pause.";
+            }
+            btnPause.On = paused;
         }
 
         public void SelectOutput(string id)
@@ -544,9 +583,12 @@ namespace AudioProtheses.Ui
             Color dot = Theme.ForState(state);
             if (saveError != null) { msg = saveError; dot = Theme.Bad; }
             statusLine.SetStatus(dot, msg, settings.OutputDeviceName);
+            RefreshPauseButton();   // l'icône peut aussi basculer la pause
 
             string text = null;
-            if (state == EngineState.LoopPrevented)
+            if (state == EngineState.Paused || state == EngineState.Idle)
+                text = null;   // rien n'est envoyé : ni « sortie coupée » ni « mains libres » (valeurs périmées)
+            else if (state == EngineState.LoopPrevented)
                 text = "Les prothèses sont la sortie par défaut de Windows : l'envoi est suspendu pour éviter le larsen. "
                     + "Mets les haut-parleurs du PC en sortie par défaut (ou coche « Remettre automatiquement… » dans les paramètres).";
             else if (state == EngineState.Running && lastVolumeWarning != null)
@@ -721,6 +763,12 @@ namespace AudioProtheses.Ui
 
             btnRaw = DarkButton.Make("Brut", 72, delegate(object s, EventArgs e) { if (!engine.Bypass) ToggleBypass(); });
             btnTreated = DarkButton.Make("Traité", 84, delegate(object s, EventArgs e) { if (engine.Bypass) ToggleBypass(); });
+            btnPause = DarkButton.Make(PauseButtonLabel(false), 196, delegate(object s, EventArgs e) { ToggleOutputPause(); });
+            btnPause.AccessibleRole = AccessibleRole.CheckButton;
+            btnPause.AccessibleName = btnPause.Text;
+            btnPause.AccessibleDescription = "Le son est envoyé aux prothèses. Appuie pour les mettre en pause.";
+            tips.SetToolTip(btnPause, "Pause : plus rien n'est envoyé, les prothèses repassent en mode normal");
+            Controls.Add(btnPause);
             btnSettings = DarkButton.Make("⚙", 40, OnSettingsClick);
             btnSettings.Font = new Font("Segoe UI Symbol", 12f, FontStyle.Regular, GraphicsUnit.Point);
             tips.SetToolTip(btnRaw, "Brut : le son du PC, sans aucun traitement");
@@ -853,7 +901,7 @@ namespace AudioProtheses.Ui
             if (W < 200 || H < 200) return;
             SuspendLayout();
 
-            // Ligne 1 : état à gauche ; Brut | Traité et paramètres à droite.
+            // Ligne 1 : état à gauche ; pause des prothèses, Brut | Traité et paramètres à droite.
             int y = 8;
             int x = W - Pad - 40;
             btnSettings.SetBounds(x, y, 40, 32);
@@ -861,6 +909,8 @@ namespace AudioProtheses.Ui
             btnTreated.SetBounds(x, y, 84, 32);
             x -= 72;
             btnRaw.SetBounds(x, y, 72, 32);
+            x -= 10 + 196;
+            btnPause.SetBounds(x, y, 196, 32);
             statusLine.SetBounds(Pad, y, Math.Max(50, x - 14 - Pad), 32);
             y += 32 + 8;
 

@@ -26,6 +26,7 @@ namespace AudioProtheses.Ui
         private readonly NotifyIcon icon = new NotifyIcon();
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
         private readonly ToolStripMenuItem itemOpen;
+        private readonly ToolStripMenuItem itemPause;
         private readonly ToolStripMenuItem itemBypass;
         private readonly ToolStripMenuItem itemPresets;
         private readonly ToolStripMenuItem itemQuit;
@@ -51,6 +52,8 @@ namespace AudioProtheses.Ui
 
             itemOpen = new ToolStripMenuItem("Ouvrir");
             itemOpen.Click += delegate(object s, EventArgs e) { ShowMainWindow(); };
+            itemPause = new ToolStripMenuItem(PauseMenuText(false));
+            itemPause.Click += delegate(object s, EventArgs e) { form.ToggleOutputPause(); };
             itemBypass = new ToolStripMenuItem("Son brut (sans traitement)");
             itemBypass.CheckOnClick = false;
             itemBypass.Click += delegate(object s, EventArgs e) { form.ToggleBypass(); };
@@ -59,6 +62,7 @@ namespace AudioProtheses.Ui
             // Différé : « Quitter » dispose le menu, ce qui ne doit pas se faire pendant le clic de l'un de ses éléments.
             itemQuit.Click += delegate(object s, EventArgs e) { form.BeginInvoke(new MethodInvoker(this.quit)); };
             menu.Items.Add(itemOpen);
+            menu.Items.Add(itemPause);
             menu.Items.Add(itemBypass);
             menu.Items.Add(itemPresets);
             menu.Items.Add(new ToolStripSeparator());
@@ -94,6 +98,17 @@ namespace AudioProtheses.Ui
             bool fire = now && !warned;
             warned = now;
             return fire ? warning : null;
+        }
+
+        internal static string PauseMenuText(bool paused)
+        {
+            return paused ? "Réactiver les prothèses" : "Mettre les prothèses en pause";
+        }
+
+        /// <summary>États qui méritent une bulle ; la pause et la veille sont voulues, pas des alertes.</summary>
+        internal static bool IsProblem(EngineState s)
+        {
+            return s == EngineState.WaitingForDevice || s == EngineState.LoopPrevented || s == EngineState.Error;
         }
 
         internal void CheckOutputVolume()
@@ -140,7 +155,7 @@ namespace AudioProtheses.Ui
             lastState = now;
             ApplyState();
 
-            bool problem = now == EngineState.WaitingForDevice || now == EngineState.LoopPrevented || now == EngineState.Error;
+            bool problem = IsProblem(now);
             if (problem && now != before)
             {
                 hadProblem = true;
@@ -151,7 +166,7 @@ namespace AudioProtheses.Ui
                 hadProblem = false;
                 Balloon(msg.Length > 0 ? msg : "Le son est de nouveau envoyé aux prothèses.", ToolTipIcon.Info);
             }
-            else if (now == EngineState.Running || now == EngineState.Stopped)
+            else if (now == EngineState.Running || now == EngineState.Stopped || now == EngineState.Paused)
             {
                 hadProblem = false;
             }
@@ -211,6 +226,7 @@ namespace AudioProtheses.Ui
 
         private void OnMenuOpening(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            itemPause.Text = PauseMenuText(engine.OutputPaused);
             itemBypass.Checked = engine.Bypass;
             itemPresets.DropDownItems.Clear();
             string current = form.CurrentPresetName;
