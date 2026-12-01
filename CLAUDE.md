@@ -24,7 +24,7 @@ Spec : `docs\superpowers\specs\2026-11-30-audioprotheses-design.md` (la lire ava
 |---|---|
 | `AudioProtheses.ps1` | Lanceur : compile `src\*.cs`, instance unique, lance l'app |
 | `Install.ps1` | Débloque les fichiers, raccourcis Bureau (app + « Mettre à jour AudioProtheses ») et Démarrage |
-| `Mettre-a-jour.ps1` / `.bat` | Mise à jour depuis GitHub (`JLCHAUD/AudioProtheses`, `main`) : télécharge, compile, ferme l'app (événement `Local\AudioProtheses.Quit`), copie sans rien supprimer, `version.txt`, relance |
+| `Mettre-a-jour.ps1` / `.bat` | Mise à jour depuis GitHub (`JLCHAUD/AudioProtheses`, `main`) : version par `info/refs` git ou commentaire du zip (API en secours), compile à blanc, ferme l'app (événement `Local\AudioProtheses.Quit`, sinon `Stop-Process` du seul lanceur de ce dossier), copie la **liste blanche de `Package.ps1`**, aligne `src\` (fichiers en trop → `sauvegardes-maj\`), retour arrière si échec, `version.txt`, relance |
 | `src\` | Code C# : `Interop\`, `Audio\`, `Dsp\`, `Settings\`, `Ui\` |
 | `tests\` | Exécuteur de tests maison et tests (compilés seulement par `verify.ps1`) |
 | `scripts\` | `Import-Sources.ps1` (compilation commune), `verify.ps1` (examen), `Package.ps1` (zip), `New-Task.ps1` (worktree) |
@@ -57,6 +57,7 @@ scripts\New-Task.ps1 <nom>               # nouvelle tâche dans un worktree
 6. **Windows Terminal comme terminal par défaut** → `-WindowStyle Hidden` ne cache pas la console ; lancer via `conhost.exe powershell.exe ...`.
 7. **`Mettre-a-jour.bat` est relu par cmd pendant qu'il tourne** et le script le réécrit : toutes ses commandes tiennent sur UNE ligne finie par `exit /b` (test `BatOnlyLaunchesScriptOnOneLine`). Ne jamais l'étaler sur plusieurs lignes ni y mettre d'accent.
 8. **Ne jamais lancer `Mettre-a-jour.ps1` ni `Install.ps1` sans paramètres sur le PC de dev** : ils ferment/relancent l'app et écrivent sur le vrai Bureau. Tester avec `-SourceZip -DossierApp -SansAppli` (resp. `-DossierBureau -DossierDemarrage`).
+9. **Liste blanche en double** : `Package.ps1` et `$fichiersApp` de `Mettre-a-jour.ps1` doivent livrer les mêmes fichiers (test `UpdateInstallsExactlyWhatPackageShips`). Tout nouveau fichier nécessaire à l'exécution s'ajoute aux deux.
 
 ## Barre de qualité avant de livrer une modif
 - [ ] `scripts\verify.ps1` sort avec le code 0.

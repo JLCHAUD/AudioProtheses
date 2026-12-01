@@ -79,9 +79,15 @@ Si l'app ne démarre pas du tout, une fenêtre d'erreur s'affiche et le détail 
 3. elle ferme AudioProtheses, remplace les fichiers, puis **relance l'app** réduite près de l'horloge (même si elle n'était pas lancée avant) ;
 4. « Mise à jour terminée » : appuie sur une touche pour fermer la fenêtre.
 
-Si quelque chose échoue (réseau de l'entreprise, GitHub inaccessible), le message le dit en rouge et **ton application installée reste intacte** : rien n'est fermé ni remplacé tant que la nouvelle version n'est pas téléchargée et vérifiée. Réessaie plus tard, ou utilise la méthode par mail ci-dessous.
+**Ne ferme pas la fenêtre noire avant le message de fin** : fermée pendant la copie des fichiers, elle laisserait l'app à moitié mise à jour (dans ce cas, relance simplement la mise à jour).
 
-Tes réglages et tes préréglages sont dans `%APPDATA%\AudioProtheses` : la mise à jour n'y touche jamais. Les fichiers que tu as ajoutés dans le dossier de l'app sont conservés. La version installée est notée dans `version.txt`. Pour réinstaller même si tu es à jour : `powershell -NoProfile -File .\Mettre-a-jour.ps1 -Force`.
+Si quelque chose échoue, le message le dit en rouge, avec ce qui s'est passé :
+- « Rien n'a été touché » (réseau de l'entreprise, GitHub inaccessible…) : rien n'est fermé ni remplacé tant que la nouvelle version n'est pas téléchargée et vérifiée. Réessaie plus tard, ou utilise la méthode par mail ci-dessous.
+- « L'ancienne version a été remise en place » : la copie a échoué, tout a été défait.
+- « ATTENTION : … pas pu être entièrement remise en place » : suis les consignes affichées (le dossier de sauvegarde est indiqué).
+- « La nouvelle version est installée, mais l'étape … a échoué » : l'app devrait fonctionner ; relance la mise à jour plus tard.
+
+Tes réglages et tes préréglages sont dans `%APPDATA%\AudioProtheses` : la mise à jour n'y touche jamais. Elle ne remplace que les fichiers du programme (lanceur, installeur, mise à jour, mode d'emploi, `scripts\Import-Sources.ps1` et `src\`) ; tes autres fichiers dans le dossier de l'app ne sont pas touchés. Les anciens fichiers remplacés ou retirés de `src\` sont gardés dans `sauvegardes-maj\` (les 3 dernières mises à jour). La version installée est notée dans `version.txt`. Pour réinstaller même si tu es à jour : `powershell -NoProfile -File .\Mettre-a-jour.ps1 -Force`.
 
 **Première fois (passage à la mise à jour par GitHub).** Si tu n'as pas encore le raccourci « Mettre à jour AudioProtheses », ton installation date d'avant : fais **une dernière mise à jour par mail** (ci-dessous). Elle apporte `Mettre-a-jour.bat` et son raccourci ; ensuite, plus besoin de mail.
 
