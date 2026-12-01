@@ -305,8 +305,11 @@ namespace AudioProtheses.Tests
             Check.True(TrayController.VolumeAlertStep(EngineState.Running, muted, ref w) != null, "nouvelle coupure : nouvelle bulle");
             Check.True(TrayController.VolumeAlertStep(EngineState.WaitingForDevice, muted, ref w) == null && !w, "hors Running : rien, état remis à zéro");
             Check.True(TrayController.VolumeAlertStep(EngineState.Running, muted, ref w) != null, "retour en Running toujours coupée : bulle");
-            Check.True(TrayController.VolumeAlertStep(EngineState.Running, unknown, ref w) == null && !w, "inconnu : rien");
-            Check.True(TrayController.VolumeAlertStep(EngineState.Running, null, ref w) == null && !w, "mesures absentes : rien");
+            // Inconnu ou absent n'est pas « vu non coupée » : l'alerte n'est pas réarmée.
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, unknown, ref w) == null && w, "inconnu : rien, alerte non réarmée");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, null, ref w) == null && w, "mesures absentes : rien, alerte non réarmée");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, ok, ref w) == null && !w, "vue non coupée : réarmée");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, unknown, ref w) == null && !w, "inconnu sans alerte : rien");
             Check.Equal(TrayController.TipText(EngineState.Running, "Envoi vers X", true), "AudioProtheses — Sortie coupée dans Windows", "infobulle de l'icône");
             Check.Equal(TrayController.TipText(EngineState.Running, "Envoi vers X", false), "AudioProtheses — Envoi vers X", "infobulle normale");
         }
@@ -357,12 +360,60 @@ namespace AudioProtheses.Tests
                 r.Form.Tick40();
                 Check.True(r.Form.BannerText == null, "pause : aucun bandeau : " + r.Form.BannerText);
                 r.Form.ToggleOutputPause();
-                r.Engine.StateValue = EngineState.Idle;
-                r.Form.Tick40();
-                Check.True(r.Form.BannerText == null, "veille : aucun bandeau : " + r.Form.BannerText);
-                r.Engine.StateValue = EngineState.Running;
                 r.Form.Tick40();
                 Check.True(r.Form.BannerText != null && r.Form.BannerText.Contains("est coupée"), "de nouveau actif : bandeau");
+            }
+        }
+
+        // Sortie coupée dans Windows et appel avec des silences : chaque cycle veille → son ne relance pas la bulle.
+        public static void IdleCycleDoesNotRearmVolumeBalloon()
+        {
+            EngineStats muted = new EngineStats(); muted.OutputVolumeKnown = true; muted.OutputMuted = true; muted.RenderOpen = true;
+            EngineStats closed = new EngineStats();   // rendu fermé : volume inconnu
+            EngineStats ok = new EngineStats(); ok.OutputVolumeKnown = true; ok.OutputVolume = 1; ok.RenderOpen = true;
+            bool w = false;
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, muted, ref w) != null, "première coupure : bulle");
+            for (int cycle = 0; cycle < 5; cycle++)
+            {
+                Check.True(TrayController.VolumeAlertStep(EngineState.Running, muted, ref w) == null, "fondu de sortie, cycle " + cycle);
+                Check.True(TrayController.VolumeAlertStep(EngineState.Idle, closed, ref w) == null && w, "veille : alerte gardée, cycle " + cycle);
+                Check.True(TrayController.VolumeAlertStep(EngineState.Running, closed, ref w) == null && w, "réveil, volume pas encore lu, cycle " + cycle);
+                Check.True(TrayController.VolumeAlertStep(EngineState.Running, muted, ref w) == null, "réveil toujours coupée : pas de nouvelle bulle, cycle " + cycle);
+            }
+            Check.True(TrayController.VolumeAlertStep(EngineState.Paused, closed, ref w) == null && w, "pause : alerte gardée");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, muted, ref w) == null, "fin de pause toujours coupée : pas de bulle");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, ok, ref w) == null && !w, "son rétabli : réarmée");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, muted, ref w) != null, "nouvelle coupure : bulle");
+        }
+
+        public static void IdleCycleKeepsBannerSteady()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Engine.OutputMuted = true;
+                r.Form.Tick40();
+                string text = r.Form.BannerText;
+                Check.True(text != null && text.Contains("est coupée"), "actif et coupée : bandeau");
+                for (int cycle = 0; cycle < 3; cycle++)
+                {
+                    r.Engine.StateValue = EngineState.Idle;     // le faux moteur publie alors un volume inconnu, comme le vrai
+                    r.Form.Tick40();
+                    Check.Equal(r.Form.BannerText, text, "veille : le bandeau reste, cycle " + cycle);
+                    r.Engine.StateValue = EngineState.Running;
+                    r.Form.Tick40();
+                    Check.Equal(r.Form.BannerText, text, "réveil : le bandeau reste, cycle " + cycle);
+                }
+                r.Engine.OutputMuted = false;
+                r.Engine.StateValue = EngineState.Idle;
+                r.Form.Tick40();
+                Check.Equal(r.Form.BannerText, text, "veille : on ne sait pas encore que le son est rétabli");
+                r.Engine.StateValue = EngineState.Running;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText == null, "réveil, son rétabli : bandeau parti");
+                r.Engine.OutputMuted = true;
+                r.Engine.StateValue = EngineState.Idle;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText == null, "coupée pendant la veille : le bandeau n'apparaît pas en veille");
             }
         }
 
@@ -389,6 +440,9 @@ namespace AudioProtheses.Tests
             bool w = false;
             Check.True(TrayController.VolumeAlertStep(EngineState.Paused, muted, ref w) == null && !w, "pause : pas de bulle « coupée »");
             Check.True(TrayController.VolumeAlertStep(EngineState.Idle, muted, ref w) == null && !w, "veille : pas de bulle « coupée »");
+            Check.Equal(TrayController.TipFor(EngineState.Idle, AudioEngine.MsgIdle, true), TrayController.TipText(EngineState.Idle, AudioEngine.MsgIdle, false),
+                "veille : l'infobulle dit « veille », pas « sortie coupée »");
+            Check.Equal(TrayController.TipFor(EngineState.Running, "x", true), "AudioProtheses — Sortie coupée dans Windows", "actif et coupée : infobulle « coupée »");
             Check.True(!TrayController.IsProblem(EngineState.Paused), "pause : pas une alerte (pas de bulle)");
             Check.True(!TrayController.IsProblem(EngineState.Idle), "veille : pas une alerte (pas de bulle)");
             Check.True(TrayController.IsProblem(EngineState.WaitingForDevice), "attente : alerte");

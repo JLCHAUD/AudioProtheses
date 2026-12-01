@@ -180,6 +180,22 @@ namespace AudioProtheses.Tests
             Check.True(Math.Abs(again[0] - half[719]) < 0.5 / 1000, "reprise depuis le gain courant : " + half[719] + " → " + again[0]);
         }
 
+        // Flux rouvert pendant une pause : la chaîne reste à 0 (rien d'affiché comme envoyé) jusqu'au fondu d'ouverture.
+        public static void MuteHoldsSilenceUntilFadeIn()
+        {
+            ProcessingChain chain = new ProcessingChain(48000, 1);
+            chain.Apply(NoCompressor());
+            chain.Mute();
+            float[] buf = Constant(4800, 1, 0.5f);
+            chain.Process(buf, buf.Length);
+            for (int i = 0; i < buf.Length; i++) Check.True(buf[i] == 0f, "muet, échantillon " + i);
+            chain.FadeInFromSilence();
+            float[] back = Constant(4800, 1, 0.5f);
+            chain.Process(back, back.Length);
+            Check.True(back[0] <= 0.5 / 1440 + 1e-7, "reprise depuis 0 : " + back[0]);
+            Check.Near(back[1440], 0.5, 1e-4, "plein niveau après 30 ms");
+        }
+
         public static void SixChannelsAt44100()
         {
             int channels = 6;

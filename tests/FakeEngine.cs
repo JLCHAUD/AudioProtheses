@@ -108,7 +108,8 @@ namespace AudioProtheses.Tests
             s.Drops = 0;
             s.LatencyMs = 30;
             s.OutputIsHandsFree = OutputIsHandsFree;
-            s.OutputVolumeKnown = OutputVolumeKnown;
+            // Comme le vrai moteur : hors envoi, le rendu est fermé et le volume Windows inconnu.
+            s.OutputVolumeKnown = OutputVolumeKnown && StateValue == EngineState.Running;
             s.OutputMuted = OutputMuted;
             s.OutputVolume = OutputVolume;
             s.RenderOpen = StateValue == EngineState.Running;

@@ -89,15 +89,21 @@ namespace AudioProtheses.Ui
         /// l'icône surveille elle-même. Renvoie le texte de la bulle quand l'avertissement APPARAÎT (une fois par passage), sinon null.
         /// « warned » mémorise l'état précédent (fonction pure, testable).
         /// </summary>
+        /// L'alerte ne se réarme que si la sortie a été VUE non coupée : ni la veille, ni la pause, ni un volume
+        /// inconnu (rendu fermé ou pas encore lu) ne la réarment. L'attente des prothèses, l'arrêt et l'erreur, si.
         internal static string VolumeAlertStep(EngineState state, EngineStats st, ref bool warned)
         {
-            string warning = null;
-            if (state == EngineState.Running && st != null)
-                warning = MainForm.OutputVolumeWarning(st.OutputVolumeKnown, st.OutputMuted, st.OutputVolume);
-            bool now = warning != null;
-            bool fire = now && !warned;
-            warned = now;
-            return fire ? warning : null;
+            if (state == EngineState.Running)
+            {
+                if (st == null || !st.OutputVolumeKnown) return null;
+                string warning = MainForm.OutputVolumeWarning(true, st.OutputMuted, st.OutputVolume);
+                bool fire = warning != null && !warned;
+                warned = warning != null;
+                return fire ? warning : null;
+            }
+            if (state == EngineState.WaitingForDevice || state == EngineState.Stopped || state == EngineState.Error)
+                warned = false;
+            return null;
         }
 
         internal static string PauseMenuText(bool paused)
@@ -184,7 +190,13 @@ namespace AudioProtheses.Ui
         {
             EngineState s = engine.State;
             icon.Icon = IconFor(s);
-            icon.Text = TipText(s, engine.StatusMessage, volumeWarned);
+            icon.Text = TipFor(s, engine.StatusMessage, volumeWarned);
+        }
+
+        /// <summary>L'infobulle ne parle de « sortie coupée » que pendant l'envoi : en veille ou en pause, elle dit l'état.</summary>
+        internal static string TipFor(EngineState state, string message, bool volumeWarned)
+        {
+            return TipText(state, message, volumeWarned && state == EngineState.Running);
         }
 
         internal static string TipText(EngineState state, string message)

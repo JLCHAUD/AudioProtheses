@@ -6,7 +6,7 @@ namespace AudioProtheses.Audio
     // Paused : pause manuelle des prothèses ; Idle : veille faute de son (la capture continue dans les deux cas).
     public enum EngineState { Stopped, Running, WaitingForDevice, LoopPrevented, Error, Paused, Idle }
 
-    // HoldPaused : en pause manuelle, on ferme tout et on reste « En pause » sans toucher à Windows.
+    // HoldPaused : en pause manuelle, prothèses ou sortie choisie absentes : on reste « En pause » (pas d'attente ni de bulle).
     public enum SupervisorAction { None, StartOrRestart, WaitForDevice, RestoreDefault, PreventLoop, HoldPaused }
 
     public sealed class DeviceSnapshot
@@ -50,14 +50,13 @@ namespace AudioProtheses.Audio
         }
 
         /// <summary>
-        /// En pause manuelle, rien n'est envoyé : ni remise de la sortie par défaut de Windows, ni état « larsen »
-        /// ou « en attente » (et donc ni bulle ni bandeau). La capture continue de suivre la sortie par défaut.
+        /// La pause n'ouvre ni ne ferme rien d'autre que le rendu : seule l'attente des prothèses (et sa bulle) devient
+        /// « En pause ». La remise des haut-parleurs et l'état « larsen évité » continuent : si les prothèses redeviennent
+        /// la sortie par défaut, Windows leur enverrait le son du PC sans limiteur.
         /// </summary>
         public static SupervisorAction WhilePaused(SupervisorAction action, bool paused)
         {
-            if (!paused) return action;
-            if (action == SupervisorAction.RestoreDefault || action == SupervisorAction.PreventLoop
-                || action == SupervisorAction.WaitForDevice) return SupervisorAction.HoldPaused;
+            if (paused && action == SupervisorAction.WaitForDevice) return SupervisorAction.HoldPaused;
             return action;
         }
 

@@ -36,9 +36,6 @@ namespace AudioProtheses.Audio
         private const int RetryAfterFaultMs = 2000;
         private const int DiscardPollMs = 10;
         private const int IdlePollMs = 50;
-        // Pause ou veille : fondu de 30 ms dans la chaîne, puis on laisse partir la réserve (≤ 50 ms de tampon
-        // de latence + ≤ 50 ms de rendu) avant de libérer le client de rendu.
-        private const int FadeOutMs = 150;
 
         private static readonly Guid IidAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
         private static readonly Guid IidAudioCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
@@ -354,8 +351,7 @@ namespace AudioProtheses.Audio
             public SampleRing Ring;
             public float[] Work;
             public float[] Out;
-            public bool FadingOut;          // fondu vers le silence en cours avant de fermer le rendu
-            public long DetachAtMs;
+            public RenderLink Link;         // ouverture/fermeture du rendu selon la porte (null en DiscardOutput)
         }
 
         internal sealed class FormatNotSupportedException : Exception
@@ -680,7 +676,10 @@ namespace AudioProtheses.Audio
                     break;
 
                 case SupervisorAction.HoldPaused:
-                    CloseStream();
+                    // Prothèses absentes pendant la pause : pas d'attente ni de bulle. La capture continue
+                    // de suivre la sortie par défaut (vu-mètre d'entrée), le rendu reste fermé.
+                    if (string.IsNullOrEmpty(defaultId)) CloseStream();
+                    else if (stream == null || !SameId(stream.CaptureId, defaultId)) Reopen(defaultId, renderTarget);
                     SetState(EngineState.Paused, MsgPaused);
                     break;
 
@@ -739,15 +738,53 @@ namespace AudioProtheses.Audio
                 sampleRate = s.SampleRate;
                 channels = s.Channels;
                 formatText = s.FormatText;
-                outputIsHandsFree = s.HandsFree;
                 streamDrops = 0;
             }
-            s.Chain.FadeInFromSilence();
             stream = s;
-            PublishRenderOpen(s.Render != null);
+            if (mode == TestMode.DiscardOutput)
+            {
+                s.Chain.FadeInFromSilence();
+                PublishRenderOpen(false);
+                SetState(EngineState.Running, RunningMessage(s));
+                return;
+            }
+            // Rendu ouvert : fondu depuis le silence et publication (mains libres, volume) ; sinon chaîne muette.
+            s.Link = new RenderLink(new StreamSide(this, s));
+            s.Link.Started(attach, d);
+        }
 
-            if (mode == TestMode.DiscardOutput || attach) SetState(EngineState.Running, RunningMessage(s));
-            else SetGateState(d);
+        /// <summary>Le côté moteur de la machine d'état du rendu, pour un flux (fil audio).</summary>
+        private sealed class StreamSide : IRenderSide
+        {
+            private readonly AudioEngine e;
+            private readonly OpenStream s;
+
+            public StreamSide(AudioEngine e, OpenStream s)
+            {
+                this.e = e;
+                this.s = s;
+            }
+
+            public void OpenRender() { e.LinkRender(s); }
+            public void CloseRender() { e.DetachRender(s); }
+            public void RenderOpened() { e.PublishRenderOpened(s); }
+            public void FadeInFromSilence() { s.Chain.FadeInFromSilence(); }
+            public void FadeOut() { s.Chain.FadeOut(); }
+            public void FadeIn() { s.Chain.FadeIn(); }
+            public void Mute() { s.Chain.Mute(); }
+            public void SetRunning() { e.SetState(EngineState.Running, e.RunningMessage(s)); }
+            public void SetGateState(GateDecision d) { e.SetGateState(d); }
+        }
+
+        // À chaque ouverture effective du rendu : « mains libres » et volume Windows lus sur la sortie réellement ouverte.
+        private void PublishRenderOpened(OpenStream s)
+        {
+            lock (sync)
+            {
+                renderOpen = true;
+                outputIsHandsFree = s.HandsFree;
+            }
+            PublishOutputVolume();
         }
 
         private string RunningMessage(OpenStream s)
@@ -768,48 +805,11 @@ namespace AudioProtheses.Audio
             lock (sync) { renderOpen = open; }
         }
 
-        /// <summary>
-        /// Ouvre ou ferme la sortie des prothèses selon la porte (fil audio, à chaque tour de pompe, avec ou sans paquet capté).
-        /// Fermeture : fondu de 30 ms puis libération du client de rendu après FadeOutMs. Ouverture : nouveau client de rendu,
-        /// arriéré de capture jeté, tampon de latence vidé (sans compter de saut), fondu depuis le silence.
-        /// </summary>
+        /// <summary>Ouvre ou ferme la sortie des prothèses selon la porte (fil audio, à chaque tour de pompe, avec ou sans paquet capté).</summary>
         private void UpdateRenderLink(OpenStream s)
         {
-            if (mode == TestMode.DiscardOutput) return;
-            GateDecision d = gate.Decide(nowMs);
-            if (s.Render != null)
-            {
-                if (d == GateDecision.Send)
-                {
-                    if (s.FadingOut)
-                    {
-                        s.FadingOut = false;
-                        s.Chain.FadeIn();   // fondu interrompu : retour depuis le gain courant
-                    }
-                    return;
-                }
-                if (!s.FadingOut)
-                {
-                    s.FadingOut = true;
-                    s.DetachAtMs = nowMs + FadeOutMs;
-                    s.Chain.FadeOut();
-                    return;
-                }
-                if (nowMs < s.DetachAtMs) return;
-                DetachRender(s);
-                SetGateState(d);
-                return;
-            }
-
-            if (d == GateDecision.Send)
-            {
-                LinkRender(s);
-                SetState(EngineState.Running, RunningMessage(s));
-            }
-            else
-            {
-                SetGateState(d);   // veille ou pause, rendu déjà fermé
-            }
+            if (s.Link == null) return;   // DiscardOutput
+            s.Link.Update(gate.Decide(nowMs), nowMs);
         }
 
         private void LinkRender(OpenStream s)
@@ -825,11 +825,9 @@ namespace AudioProtheses.Audio
                 throw;
             }
             // L'ouverture (Bluetooth) a pu bloquer : ce qui a été capté entre-temps est jeté, et l'on repart
-            // d'un tampon vide et d'un fondu, sans compter de saut de dérive.
+            // d'un tampon vide (sans compter de saut de dérive) ; RenderLink demande ensuite le fondu depuis le silence.
             DrainCaptureBacklog(s);
             s.Latency.Clear();
-            s.Chain.FadeInFromSilence();
-            PublishRenderOpen(true);
         }
 
         private void DetachRender(OpenStream s)
@@ -874,9 +872,9 @@ namespace AudioProtheses.Audio
                 if (mode != TestMode.DiscardOutput)
                 {
                     s.RenderTargetId = mode == TestMode.SameDeviceMuted ? s.CaptureId : renderId;
-                    // Garde anti-larsen avant d'activer quoi que ce soit (sur les ID réels quand le rendu s'ouvre).
+                    // Garde anti-larsen sur les ID réels, avant d'activer quoi que ce soit ; sans rendu, rien à garder
+                    // (ResolveRender refait la vérification à l'ouverture différée).
                     if (attachRender) ResolveRender(s);
-                    else if (IsLoopRisk(mode, s.CaptureId, s.RenderTargetId)) throw new LoopRiskException();
                 }
                 s.CaptureClient = ActivateClient(s.CaptureDevice);
 
@@ -1285,7 +1283,6 @@ namespace AudioProtheses.Audio
             }
             s.RenderId = null;
             s.RenderBufferFrames = 0;
-            s.FadingOut = false;
         }
 
         private static void Release(object com)

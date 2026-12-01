@@ -29,7 +29,7 @@ namespace AudioProtheses.Dsp
         private bool dirty = true;                                 // protégé par sync
         private volatile bool bypass;
         // Demande de fondu, posée par n'importe quel fil, prise au début du Process suivant (Interlocked seulement).
-        private const int FadeNone = 0, FadeFromSilence = 1, FadeToSilence = 2, FadeToFull = 3;
+        private const int FadeNone = 0, FadeFromSilence = 1, FadeToSilence = 2, FadeToFull = 3, FadeMute = 4;
         private int fadeRequest;
 
         // fil audio seulement
@@ -110,6 +110,12 @@ namespace AudioProtheses.Dsp
             Interlocked.Exchange(ref fadeRequest, FadeToSilence);
         }
 
+        /// <summary>Gain de reprise à 0 sans rampe : rien n'est envoyé (flux rouvert pendant une pause ou une veille).</summary>
+        public void Mute()
+        {
+            Interlocked.Exchange(ref fadeRequest, FadeMute);
+        }
+
         /// <summary>Retour au plein niveau en 30 ms, depuis le gain courant (fondu de sortie interrompu).</summary>
         public void FadeIn()
         {
@@ -143,6 +149,10 @@ namespace AudioProtheses.Dsp
             else if (req == FadeToFull)
             {
                 fade.SetTarget(1.0);
+            }
+            else if (req == FadeMute)
+            {
+                fade.Jump(0.0);
             }
 
             double wantedMix = bypass ? 1.0 : 0.0;

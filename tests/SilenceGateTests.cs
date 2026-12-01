@@ -111,8 +111,9 @@ namespace AudioProtheses.Tests
 
         public static void PausedSupervisorActions()
         {
-            Check.Equal(Supervisor.WhilePaused(SupervisorAction.RestoreDefault, true), SupervisorAction.HoldPaused, "pause : la sortie par défaut de Windows n'est pas touchée");
-            Check.Equal(Supervisor.WhilePaused(SupervisorAction.PreventLoop, true), SupervisorAction.HoldPaused, "pause : pas d'état larsen");
+            // Prothèses redevenues sortie par défaut pendant la pause : Windows leur enverrait le son du PC sans limiteur.
+            Check.Equal(Supervisor.WhilePaused(SupervisorAction.RestoreDefault, true), SupervisorAction.RestoreDefault, "pause : la remise des haut-parleurs continue");
+            Check.Equal(Supervisor.WhilePaused(SupervisorAction.PreventLoop, true), SupervisorAction.PreventLoop, "pause : l'état larsen reste signalé");
             Check.Equal(Supervisor.WhilePaused(SupervisorAction.WaitForDevice, true), SupervisorAction.HoldPaused, "pause : pas d'attente des prothèses");
             Check.Equal(Supervisor.WhilePaused(SupervisorAction.StartOrRestart, true), SupervisorAction.StartOrRestart, "pause : la capture suit la sortie par défaut");
             Check.Equal(Supervisor.WhilePaused(SupervisorAction.None, true), SupervisorAction.None, "pause : rien");
