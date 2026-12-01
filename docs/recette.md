@@ -23,6 +23,8 @@ Date : ____ · Version du zip : ____ · Prothèses : ____
 ## Pause et veille des prothèses
 - [ ] Bouton **Prothèses : actives** → **en pause** pendant une vidéo : le son s'arrête sans clic, et **les prothèses repassent en mode normal** (le bruit ambiant n'est plus amplifié). Délai entre l'appui et le retour au mode normal : ____ s.
 - [ ] En pause, une vidéo qui joue ne réveille rien ; la sortie par défaut de Windows n'a pas changé ; aucun bandeau ni bulle.
+- [ ] En pause, éteindre puis rallumer les prothèses : pas de bulle « en attente » ; si Windows les remet en sortie par défaut, l'app remet les haut-parleurs du PC (option cochée) et rien n'arrive dans les prothèses ; l'état revient à « En pause ».
+- [ ] Sortie des prothèses coupée dans Windows, plusieurs veilles et reprises : une seule bulle « sortie coupée », et le bandeau ne clignote pas.
 - [ ] Réactiver (bouton, puis par le menu de l'icône) : le son revient sans clic. Délai : ____ s.
 - [ ] Veille : vidéo en pause pendant plus de 3 s → l'état passe à « En veille (pas de son) » (icône bleue) et les prothèses repassent en mode normal.
 - [ ] Reprise : relancer la vidéo → le son revient seul. **Mesurer** le délai de reprise (____ s) et le début de son perdu (____ s, par exemple en relançant une phrase connue). Gênant ? oui / non. Si oui, essayer une durée plus longue (⚙) : valeur retenue ____ s.

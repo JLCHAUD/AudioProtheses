@@ -49,7 +49,7 @@ AudioProtheses capte le son du PC, le règle, puis l'envoie lui-même aux proth�
 
 **Mettre les prothèses en pause** (pour ne plus entendre le bruit ambiant amplifié)
 - Tant que l'app envoie du son, tes prothèses restent en mode « streaming » et amplifient beaucoup le bruit autour de toi. Le bouton **Prothèses : actives** (en haut, à gauche de Brut | Traité) passe à **Prothèses : en pause** : l'app arrête complètement d'envoyer, le lien Bluetooth se ferme et tes prothèses repassent en mode normal. Un nouvel appui les réactive. Même chose par clic droit sur l'icône → **Mettre les prothèses en pause** / **Réactiver les prothèses**.
-- La pause n'est pas mémorisée : à chaque lancement, les prothèses sont actives. La sortie par défaut de Windows n'est pas touchée.
+- La pause n'est pas mémorisée : à chaque lancement, les prothèses sont actives. La pause ne fait qu'arrêter l'envoi : si Windows remet les prothèses en sortie par défaut pendant la pause, l'app remet quand même les haut-parleurs du PC (option cochée), sinon Windows leur enverrait le son du PC sans aucun réglage ni limiteur.
 - **Veille automatique** : quand le PC ne joue aucun son pendant 3 secondes, l'app coupe d'elle-même l'envoi (« En veille (pas de son) ») ; dès qu'un son revient, elle rouvre la sortie des prothèses. Réglage dans ⚙ : « Couper l'envoi quand il n'y a pas de son, après … secondes » (cochée par défaut, de 1 à 60 s). La pause manuelle passe avant : en pause, un son ne réveille rien.
 - **Limite** : au retour du son, le tout début est perdu, le temps que les prothèses se reconnectent (environ une demi-seconde à deux secondes). Pour un appel Teams ou une vidéo, mets la durée plus haut, ou décoche la case, si ce début coupé te gêne.
 
