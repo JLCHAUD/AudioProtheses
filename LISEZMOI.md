@@ -9,7 +9,7 @@ AudioProtheses prend le son de ton PC (Teams, vidéos, musique), le règle avec 
 3. **Seulement si le zip finit par `-mail`** (version mail, voir plus bas) : remets les vrais noms des scripts.
 
    ```powershell
-   Get-ChildItem -Recurse -Filter *.ps1.txt | ForEach-Object { Move-Item $_.FullName ($_.FullName -replace '\.txt$','') -Force }
+   Get-ChildItem -Recurse -Filter *.ps1.txt | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination ($_.FullName -replace '\.txt$','') -Force }
    ```
 
 4. Débloque les fichiers (Windows les marque « venus d'ailleurs » et refuse de les lancer) :
@@ -79,7 +79,7 @@ Quand tu reçois un nouveau zip :
 4. **Seulement pour la version mail** (zip en `-mail`) : remets les vrais noms des scripts, en remplaçant les anciens.
 
    ```powershell
-   Get-ChildItem -Recurse -Filter *.ps1.txt | ForEach-Object { Move-Item $_.FullName ($_.FullName -replace '\.txt$','') -Force }
+   Get-ChildItem -Recurse -Filter *.ps1.txt | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination ($_.FullName -replace '\.txt$','') -Force }
    ```
 
 5. Débloque les fichiers :
