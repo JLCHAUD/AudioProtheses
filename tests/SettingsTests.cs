@@ -143,6 +143,27 @@ namespace AudioProtheses.Tests
             finally { Cleanup(dir); }
         }
 
+        public static void LockedFileGivesDefaults()
+        {
+            string dir = NewDir();
+            try
+            {
+                string path = Path.Combine(dir, "settings.ini");
+                File.WriteAllText(path, "preset=Teams\nautostart=true\n");
+                AppSettings s;
+                FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+                try
+                {
+                    s = AppSettings.Load(dir);
+                }
+                finally { fs.Dispose(); }
+                Check.Equal<string>(s.CurrentPreset, "Plat", "preset par défaut");
+                Check.Equal<bool>(s.AutoStart, false, "autostart par défaut");
+                Check.Equal<bool>(s.AutoRestoreDefault, true, "autorestore par défaut");
+            }
+            finally { Cleanup(dir); }
+        }
+
         public static void NonFiniteGainsGiveZeroGains()
         {
             string dir = NewDir();

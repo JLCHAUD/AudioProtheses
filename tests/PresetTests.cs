@@ -204,9 +204,16 @@ namespace AudioProtheses.Tests
                 string pdir = Path.Combine(dir, "presets");
                 Directory.CreateDirectory(pdir);
                 File.WriteAllText(Path.Combine(pdir, "Sans nom.ini"), "volume=3\n");
-                Directory.CreateDirectory(Path.Combine(pdir, "piege.ini"));
-                List<Preset> all = st.All();
-                Check.Equal<int>(all.Count, 5, "4 + 1");
+                string locked = Path.Combine(pdir, "Verrou.ini");
+                File.WriteAllText(locked, "name=Verrou\n");
+                List<Preset> all;
+                FileStream fs = new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None);
+                try
+                {
+                    all = st.All();
+                }
+                finally { fs.Dispose(); }
+                Check.Equal<int>(all.Count, 5, "4 + 1 (le fichier verrouillé est ignoré)");
                 Check.Equal<string>(all[4].Name, "Sans nom", "nom du fichier");
                 Check.Near(all[4].Chain.VolumeDb, 3, 0, "volume");
             }
