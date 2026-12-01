@@ -84,6 +84,48 @@ namespace AudioProtheses.Tests
             finally { Cleanup(tmp); }
         }
 
+        public static void UpdaterShortcutPointsToBat()
+        {
+            string tmp = NewDir();
+            try
+            {
+                string appDir = Path.Combine(tmp, "app dir");
+                StartupShortcut.CreateUpdater(appDir, tmp);
+                string lnk = Path.Combine(tmp, StartupShortcut.UpdaterFileName);
+                Check.True(File.Exists(lnk), "le raccourci de mise à jour existe");
+                Check.Equal(StartupShortcut.UpdaterFileName, "Mettre à jour AudioProtheses.lnk", "nom du raccourci");
+                LinkInfo info = ReadLink(lnk);
+                Check.Equal(info.Target, Path.Combine(appDir, "Mettre-a-jour.bat"), "cible : le .bat");
+                Check.Equal(info.WorkingDirectory, appDir, "dossier de travail");
+                Check.True(!File.Exists(Path.Combine(tmp, "AudioProtheses.lnk")), "le raccourci de l'app n'est pas touché");
+            }
+            finally { Cleanup(tmp); }
+        }
+
+        public static void SingleInstanceQuitSignalCallsQuit()
+        {
+            string id = Guid.NewGuid().ToString("N");
+            string mutexName = "Local\\AudioProthesesTest.Single." + id;
+            string showName = "Local\\AudioProthesesTest.Show." + id;
+            string quitName = "Local\\AudioProthesesTest.Quit." + id;
+
+            Check.True(!SingleInstance.SignalQuit(quitName), "sans instance : SignalQuit renvoie faux");
+            using (ManualResetEvent quitCalled = new ManualResetEvent(false))
+            using (ManualResetEvent showCalled = new ManualResetEvent(false))
+            {
+                SingleInstance inst = SingleInstance.TryAcquire(mutexName, showName, quitName);
+                Check.True(inst != null, "TryAcquire");
+                try
+                {
+                    inst.Listen(delegate() { showCalled.Set(); }, delegate() { quitCalled.Set(); });
+                    Check.True(SingleInstance.SignalQuit(quitName), "SignalQuit trouve l'instance");
+                    Check.True(quitCalled.WaitOne(5000), "l'action quitter est appelée");
+                    Check.True(!showCalled.WaitOne(200), "quitter n'affiche pas la fenêtre");
+                }
+                finally { inst.Dispose(); }
+            }
+        }
+
         public static void SingleInstanceIsExclusive()
         {
             // Noms uniques : le test ne dépend pas de l'application qui tourne peut-être sur ce PC.

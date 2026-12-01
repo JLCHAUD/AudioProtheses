@@ -9,6 +9,7 @@ namespace AudioProtheses.Ui
     public static class StartupShortcut
     {
         public const string FileName = "AudioProtheses.lnk";
+        public const string UpdaterFileName = "Mettre à jour AudioProtheses.lnk";
 
         public static string PathIn(string folder)
         {
@@ -42,6 +43,14 @@ namespace AudioProtheses.Ui
             Create(PathIn(folder), appDir, false);
         }
 
+        /// <summary>Raccourci du Bureau « Mettre à jour AudioProtheses » vers Mettre-a-jour.bat (console visible).</summary>
+        public static void CreateUpdater(string appDir, string folder)
+        {
+            Directory.CreateDirectory(folder);
+            Write(Path.Combine(folder, UpdaterFileName), Path.Combine(appDir, "Mettre-a-jour.bat"), "", appDir, 1,
+                "Met à jour AudioProtheses depuis GitHub (tes réglages sont conservés)");
+        }
+
         private static void Create(string lnkPath, string appDir, bool minimized)
         {
             string systemRoot = Environment.GetEnvironmentVariable("SystemRoot");
@@ -49,7 +58,12 @@ namespace AudioProtheses.Ui
             string target = Path.Combine(Path.Combine(systemRoot, "System32"), "conhost.exe");
             string args = "powershell.exe -NoProfile -WindowStyle Hidden -File \""
                 + Path.Combine(appDir, "AudioProtheses.ps1") + "\"" + (minimized ? " -Minimized" : "");
+            // réduit : la console est de toute façon cachée par -WindowStyle Hidden
+            Write(lnkPath, target, args, appDir, 7, "AudioProtheses : égaliseur du son du PC vers les prothèses");
+        }
 
+        private static void Write(string lnkPath, string target, string args, string workDir, int windowStyle, string description)
+        {
             Type shellType = Type.GetTypeFromProgID("WScript.Shell");
             if (shellType == null) throw new InvalidOperationException("WScript.Shell est introuvable sur ce PC.");
             object shell = Activator.CreateInstance(shellType);
@@ -60,9 +74,9 @@ namespace AudioProtheses.Ui
                 Type lt = link.GetType();
                 Put(lt, link, "TargetPath", target);
                 Put(lt, link, "Arguments", args);
-                Put(lt, link, "WorkingDirectory", appDir);
-                Put(lt, link, "WindowStyle", 7);   // réduit : la console est de toute façon cachée par -WindowStyle Hidden
-                Put(lt, link, "Description", "AudioProtheses : égaliseur du son du PC vers les prothèses");
+                Put(lt, link, "WorkingDirectory", workDir);
+                Put(lt, link, "WindowStyle", windowStyle);
+                Put(lt, link, "Description", description);
                 lt.InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
             }
             catch (TargetInvocationException ex)

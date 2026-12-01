@@ -74,10 +74,16 @@ namespace AudioProtheses.Ui
             // Fermeture de la session Windows : la fenêtre se ferme vraiment, on termine proprement.
             form.FormClosed += delegate(object s, FormClosedEventArgs e) { quit(); };
 
-            instance.ListenForShow(delegate()
+            instance.Listen(delegate()
             {
                 if (form.IsDisposed || !form.IsHandleCreated) return;
                 try { form.BeginInvoke(new MethodInvoker(delegate() { tray.ShowMainWindow(); })); }
+                catch (InvalidOperationException) { }
+            }, delegate()
+            {
+                // Demande de Mettre-a-jour.ps1 : même sortie que « Quitter » (réglages enregistrés, moteur arrêté).
+                if (form.IsDisposed || !form.IsHandleCreated) return;
+                try { form.BeginInvoke(new MethodInvoker(delegate() { quit(); })); }
                 catch (InvalidOperationException) { }
             });
 
