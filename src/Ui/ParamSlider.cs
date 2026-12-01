@@ -18,6 +18,7 @@ namespace AudioProtheses.Ui
         private double _step = 1;
         private double _value;
         private bool _dragging;
+        private int _wheelAcc;
 
         public event EventHandler ValueChanged;
 
@@ -202,13 +203,23 @@ namespace AudioProtheses.Ui
             _dragging = false;
         }
 
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            if (!Focused) Focus();
+        }
+
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
+            if (!ClientRectangle.Contains(e.Location)) return;
             HandledMouseEventArgs handled = e as HandledMouseEventArgs;
             if (handled != null) handled.Handled = true;
-            if (e.Delta == 0) return;
-            SetByUser(_value + (e.Delta > 0 ? EffectiveStep : -EffectiveStep));
+            _wheelAcc += e.Delta;
+            int notches = _wheelAcc / 120;
+            if (notches == 0) return;
+            _wheelAcc -= notches * 120;
+            SetByUser(_value + notches * EffectiveStep);
         }
 
         protected override bool IsInputKey(Keys keyData)

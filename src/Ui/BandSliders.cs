@@ -31,6 +31,8 @@ namespace AudioProtheses.Ui
         private double _max;
         private int _hover = -1;
         private bool _dragging;
+        private int _dragIndex = -1;
+        private int _wheelAcc;
 
         public event EventHandler<BandChangedEventArgs> ValueChanged;
 
@@ -38,7 +40,9 @@ namespace AudioProtheses.Ui
         {
             DoubleBuffered = true;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint
-                | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw
+                | ControlStyles.Selectable, true);
+            TabStop = true;
             BackColor = Theme.Panel;
             ForeColor = Theme.Text;
             Font = Theme.Small;
@@ -136,12 +140,11 @@ namespace AudioProtheses.Ui
             if (h != null) h(this, new BandChangedEventArgs(index, v));
         }
 
-        private void SetFromMouse(int x, int y)
+        private void SetFromMouseY(int index, int y)
         {
-            int i = BandAt(x);
-            if (i < 0) return;
+            if (index < 0) return;
             float top = TrackTop;
-            SetByUser(i, YToDb(y - top, TrackBottom - top, _min, _max));
+            SetByUser(index, YToDb(y - top, TrackBottom - top, _min, _max));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -201,21 +204,33 @@ namespace AudioProtheses.Ui
             }
         }
 
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            if (!Focused) Focus();
+        }
+
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
-            _dragging = true;
-            _hover = BandAt(e.X);
-            SetFromMouse(e.X, e.Y);
+            // La bande se déduit de X ici, puis reste verrouillée jusqu'au MouseUp.
+            _dragIndex = BandAt(e.X);
+            _dragging = _dragIndex >= 0;
+            _hover = _dragIndex;
+            SetFromMouseY(_dragIndex, e.Y);
             Invalidate();
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (_dragging)
+            {
+                if ((e.Button & MouseButtons.Left) != 0) SetFromMouseY(_dragIndex, e.Y);
+                return;
+            }
             int h = BandAt(e.X);
-            if (_dragging && (e.Button & MouseButtons.Left) != 0) SetFromMouse(e.X, e.Y);
             if (h != _hover)
             {
                 _hover = h;
@@ -226,7 +241,11 @@ namespace AudioProtheses.Ui
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (!_dragging) return;
             _dragging = false;
+            _dragIndex = -1;
+            _hover = ClientRectangle.Contains(e.Location) ? BandAt(e.X) : -1;
+            Invalidate();
         }
 
         protected override void OnMouseLeave(EventArgs e)
@@ -250,11 +269,16 @@ namespace AudioProtheses.Ui
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
+            if (!ClientRectangle.Contains(e.Location)) return;
             HandledMouseEventArgs handled = e as HandledMouseEventArgs;
             if (handled != null) handled.Handled = true;
             int i = BandAt(e.X);
-            if (i < 0 || e.Delta == 0) return;
-            SetByUser(i, SafeValue(i) + (e.Delta > 0 ? SnapDb : -SnapDb));
+            if (i < 0) return;
+            _wheelAcc += e.Delta;
+            int notches = _wheelAcc / 120;
+            if (notches == 0) return;
+            _wheelAcc -= notches * 120;
+            SetByUser(i, SafeValue(i) + notches * SnapDb);
         }
     }
 }
