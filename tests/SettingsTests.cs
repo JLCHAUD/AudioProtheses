@@ -45,6 +45,8 @@ namespace AudioProtheses.Tests
             s.AutoStart = true;
             s.AutoRestoreDefault = false;
             s.RestoreCandidateId = "{id-candidat}";
+            s.IdleCut = false;
+            s.IdleCutSeconds = 7;
             return s;
         }
 
@@ -73,6 +75,8 @@ namespace AudioProtheses.Tests
             Check.Equal<bool>(b.AutoStart, a.AutoStart, "autostart");
             Check.Equal<bool>(b.AutoRestoreDefault, a.AutoRestoreDefault, "autorestore");
             Check.Equal<string>(b.RestoreCandidateId, a.RestoreCandidateId, "restore.candidate");
+            Check.Equal<bool>(b.IdleCut, a.IdleCut, "idlecut");
+            Check.Equal<int>(b.IdleCutSeconds, a.IdleCutSeconds, "idlecut.seconds");
         }
 
         public static void RoundTrip()
@@ -139,6 +143,8 @@ namespace AudioProtheses.Tests
                 Check.Equal<string>(s.CurrentPreset, "Plat", "preset");
                 Check.Equal<bool>(s.AutoRestoreDefault, true, "autorestore");
                 Check.Equal<int>(s.WindowW, -1, "window");
+                Check.Equal<bool>(s.IdleCut, true, "coupure sans son activée par défaut");
+                Check.Equal<int>(s.IdleCutSeconds, 3, "3 s par défaut");
             }
             finally { Cleanup(dir); }
         }
@@ -187,6 +193,26 @@ namespace AudioProtheses.Tests
                 AppSettings s = AppSettings.Load(dir);
                 Check.Near(s.Chain.VolumeDb, ChainSettings.MaxVolumeDb, 0, "volume borné");
                 Check.Near(s.Chain.PreGainDb, ChainSettings.MinPreGainDb, 0, "pré-gain borné");
+            }
+            finally { Cleanup(dir); }
+        }
+
+        public static void IdleCutSecondsBoundedOnLoad()
+        {
+            string dir = NewDir();
+            try
+            {
+                File.WriteAllText(Path.Combine(dir, "settings.ini"), "idlecut=false\nidlecut.seconds=0\n");
+                AppSettings s = AppSettings.Load(dir);
+                Check.Equal<bool>(s.IdleCut, false, "désactivée relue");
+                Check.Equal<int>(s.IdleCutSeconds, 1, "minimum 1 s");
+                File.WriteAllText(Path.Combine(dir, "settings.ini"), "idlecut.seconds=999\n");
+                Check.Equal<int>(AppSettings.Load(dir).IdleCutSeconds, 60, "maximum 60 s");
+                File.WriteAllText(Path.Combine(dir, "settings.ini"), "idlecut.seconds=abc\n");
+                Check.Equal<int>(AppSettings.Load(dir).IdleCutSeconds, 3, "illisible : 3 s");
+                new AppSettings().Save(dir);
+                string text = File.ReadAllText(Path.Combine(dir, "settings.ini"));
+                Check.True(!text.Contains("pause"), "la pause manuelle n'est pas mémorisée");
             }
             finally { Cleanup(dir); }
         }

@@ -19,6 +19,9 @@ namespace AudioProtheses.Settings
         public bool AutoStart;
         public bool AutoRestoreDefault = true;
         public string RestoreCandidateId = "";
+        // Veille : libérer la sortie des prothèses après IdleCutSeconds sans son (la pause manuelle, elle, n'est pas mémorisée).
+        public bool IdleCut = true;
+        public int IdleCutSeconds = AudioProtheses.Audio.SilenceGate.DefaultHoldSeconds;
 
         public static string DefaultDir()
         {
@@ -43,6 +46,11 @@ namespace AudioProtheses.Settings
             s.AutoStart = ChainIni.ReadBool(ChainIni.Get(d, "autostart"), s.AutoStart);
             s.AutoRestoreDefault = ChainIni.ReadBool(ChainIni.Get(d, "autorestore"), s.AutoRestoreDefault);
             s.RestoreCandidateId = Str(d, "restore.candidate", s.RestoreCandidateId);
+            s.IdleCut = ChainIni.ReadBool(ChainIni.Get(d, "idlecut"), s.IdleCut);
+            int secs;
+            string sv = ChainIni.Get(d, "idlecut.seconds");
+            if (sv != null && int.TryParse(sv.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out secs))
+                s.IdleCutSeconds = AudioProtheses.Audio.SilenceGate.ClampHoldSeconds(secs);
             ReadWindow(ChainIni.Get(d, "window"), s);
             return s;
         }
@@ -62,6 +70,8 @@ namespace AudioProtheses.Settings
             d["autostart"] = ChainIni.Bool(AutoStart);
             d["autorestore"] = ChainIni.Bool(AutoRestoreDefault);
             d["restore.candidate"] = RestoreCandidateId ?? "";
+            d["idlecut"] = ChainIni.Bool(IdleCut);
+            d["idlecut.seconds"] = AudioProtheses.Audio.SilenceGate.ClampHoldSeconds(IdleCutSeconds).ToString(CultureInfo.InvariantCulture);
             IniFile.SaveAtomic(FilePath(dir), d);
         }
 
