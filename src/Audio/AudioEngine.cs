@@ -79,6 +79,7 @@ namespace AudioProtheses.Audio
         private OpenStream stream;
         private bool restoreFailed;
         private string lastDefaultId;
+        private string lastDefaultName;
         private float localIn, localOut;
         private long localCaptured, localSilence;
         private double localLatencyMs;
@@ -437,6 +438,7 @@ namespace AudioProtheses.Audio
             stream = null;
             restoreFailed = false;
             lastDefaultId = null;
+            lastDefaultName = null;
             ResetLocals();
             try
             {
@@ -556,6 +558,8 @@ namespace AudioProtheses.Audio
             {
                 restoreFailed = false;
                 lastDefaultId = defaultId;
+                // Lu seulement quand la sortie par défaut change, pas à chaque seconde.
+                lastDefaultName = mode == TestMode.None ? DeviceManager.GetOutputName(defaultId) : null;
             }
 
             string wantedOut;
@@ -572,6 +576,7 @@ namespace AudioProtheses.Audio
             if (latched) return;
 
             string captured = stream != null ? stream.CaptureId : null;
+            string restoreTarget = null;
             SupervisorAction action;
             string renderTarget;
             bool outputPresent = true;
@@ -580,6 +585,7 @@ namespace AudioProtheses.Audio
             {
                 DeviceSnapshot snap = new DeviceSnapshot();
                 snap.DefaultOutputId = defaultId;
+                snap.DefaultOutputName = lastDefaultName;
                 snap.OutputId = wantedOut;
                 snap.OutputPresent = DeviceManager.IsActive(wantedOut);
                 outputPresent = snap.OutputPresent;
@@ -593,7 +599,12 @@ namespace AudioProtheses.Audio
                     candidate = restoreCandidateId;
                 }
 
-                action = Supervisor.Decide(snap, captured, auto, candidate, restoreFailed);
+                // La liste des sorties n'est lue que si la règle « défaut = prothèses » peut s'appliquer.
+                if (auto && !restoreFailed && snap.OutputPresent && !string.IsNullOrEmpty(wantedOut)
+                    && SameId(defaultId, wantedOut))
+                    restoreTarget = Supervisor.ChooseRestoreTarget(candidate, wantedOut, DeviceManager.ListOutputs());
+
+                action = Supervisor.Decide(snap, captured, auto, restoreTarget, restoreFailed);
                 renderTarget = wantedOut;
             }
             else
@@ -621,7 +632,7 @@ namespace AudioProtheses.Audio
                 case SupervisorAction.RestoreDefault:
                     CloseStream(); // pause immédiate : on capterait les prothèses
                     string error;
-                    if (DeviceManager.TrySetDefaultOutput(candidate, out error))
+                    if (DeviceManager.TrySetDefaultOutput(restoreTarget, out error))
                     {
                         SetState(EngineState.LoopPrevented, MsgRestoring);
                     }

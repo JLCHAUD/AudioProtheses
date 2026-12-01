@@ -47,5 +47,17 @@ namespace AudioProtheses.Tests
             Check.True(ok, "TrySetDefaultOutput : " + error);
             Check.True(error == null, "error null en cas de succès");
         }
+
+        [Device]
+        public static void SetDefaultRefusesInactiveOutput()
+        {
+            // Refusé avant tout appel à IPolicyConfig : la sortie par défaut ne bouge pas.
+            string before = DeviceManager.GetDefaultOutputId();
+            string error;
+            bool ok = DeviceManager.TrySetDefaultOutput("{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}", out error);
+            Check.True(!ok, "ID inconnu refusé");
+            Check.True(error != null && error.IndexOf("pas active", StringComparison.Ordinal) >= 0, "message : " + error);
+            Check.Equal(DeviceManager.GetDefaultOutputId(), before, "sortie par défaut inchangée");
+        }
     }
 }

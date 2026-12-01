@@ -90,6 +90,29 @@ namespace AudioProtheses.Audio
             }
         }
 
+        // Nom d'une sortie, ou null s'il ne se lit pas.
+        public static string GetOutputName(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            IMMDeviceEnumerator en = null;
+            IMMDevice dev = null;
+            try
+            {
+                en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                en.GetDevice(id, out dev);
+                return NameOf(dev, null);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            finally
+            {
+                Release(dev);
+                Release(en);
+            }
+        }
+
         public static List<OutputDevice> ListOutputs()
         {
             List<OutputDevice> list = new List<OutputDevice>();
@@ -169,6 +192,16 @@ namespace AudioProtheses.Audio
             if (string.IsNullOrEmpty(id))
             {
                 error = "Aucune sortie audio n'est indiquée.";
+                return false;
+            }
+            bool active = false;
+            foreach (OutputDevice d in ListOutputs())
+            {
+                if (string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase)) { active = true; break; }
+            }
+            if (!active)
+            {
+                error = "Cette sortie audio n'est pas active (débranchée ou désactivée) : elle ne peut pas devenir la sortie par défaut.";
                 return false;
             }
             IPolicyConfig policy = null;
