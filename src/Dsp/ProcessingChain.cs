@@ -86,19 +86,43 @@ namespace AudioProtheses.Dsp
             get { return limiter.IsWorkingHard; }
         }
 
-        public void Apply(ChainSettings s)
+        /// <summary>Réglages prêts à déposer : copie bornée + gains internes de l'égaliseur déjà calculés.</summary>
+        public sealed class Prepared
+        {
+            internal ChainSettings Settings;
+            internal double[] EqInternalDb;
+        }
+
+        /// <summary>
+        /// Partie coûteuse d'Apply (correction de l'égaliseur, de l'ordre de la milliseconde), sans
+        /// aucun verrou : à appeler hors de tout verrou partagé avec le fil audio, puis Apply(Prepared).
+        /// </summary>
+        public Prepared Prepare(ChainSettings s)
         {
             ChainSettings c = s.Clone();
             c.Clamp();
+            Prepared p = new Prepared();
+            p.Settings = c;
+            p.EqInternalDb = eq.ComputeInternalGains(c.EqGainsDb);
+            return p;
+        }
+
+        /// <summary>Dépôt rapide de réglages préparés par Prepare de cette même chaîne.</summary>
+        public void Apply(Prepared p)
+        {
             // Configure est thread-safe et allouée ici (fil appelant), pas dans Process.
-            compressor.Configure(c.Compressor);
-            double[] internalEq = eq.ComputeInternalGains(c.EqGainsDb);
+            compressor.Configure(p.Settings.Compressor);
             lock (sync)
             {
-                pending = c;
-                pendingEq = internalEq;
+                pending = p.Settings;
+                pendingEq = p.EqInternalDb;
                 dirty = true;
             }
+        }
+
+        public void Apply(ChainSettings s)
+        {
+            Apply(Prepare(s));
         }
 
         public void FadeInFromSilence()

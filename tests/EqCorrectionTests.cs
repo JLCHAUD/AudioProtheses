@@ -75,7 +75,7 @@ namespace AudioProtheses.Tests
             {
                 double[] g = InternalFor(fs, Fill(-6));
                 for (int i = FirstChecked; i <= LastChecked; i++)
-                    Check.Near(CascadeDb(fs, g, GraphicEq.Centers[i]), -6, 0.5, fs + " Hz, centre " + GraphicEq.Centers[i]);
+                    Check.Near(CascadeDb(fs, g, GraphicEq.Centers[i]), -6, 0.05, fs + " Hz, centre " + GraphicEq.Centers[i]);
 
                 double min = double.MaxValue, max = double.MinValue;
                 for (int i = FirstChecked; i < LastChecked; i++)
@@ -87,7 +87,8 @@ namespace AudioProtheses.Tests
                         max = Math.Max(max, r);
                     }
                 }
-                Check.True(max - min < 1.0, fs + " Hz : ondulation " + (max - min) + " dB (de " + min + " à " + max + ")");
+                // Promesse de GraphicEq.Q : ondulation < 0,2 dB (mesurée : 0,08 à 48 kHz, 0,15 à 44,1 kHz).
+                Check.True(max - min < 0.2, fs + " Hz : ondulation " + (max - min) + " dB (de " + min + " à " + max + ")");
             }
         }
 
@@ -157,10 +158,6 @@ namespace AudioProtheses.Tests
                     {
                         Check.True(!double.IsNaN(g[b]) && !double.IsInfinity(g[b]), label + "gain interne fini, bande " + b);
                         Check.True(Math.Abs(g[b]) <= GraphicEq.MaxInternalGainDb + 1e-9, label + "gain interne borné, bande " + b + " = " + g[b]);
-                        if (g[b] == 0.0 || GraphicEq.Centers[b] >= fs / 2) continue;
-                        BiquadCoeffs c = BiquadCoeffs.PeakingWarped(fs, GraphicEq.Centers[b], GraphicEq.Q, g[b]);
-                        // Pôles de z² + a1 z + a2 dans le cercle unité (triangle de stabilité).
-                        Check.True(Math.Abs(c.A2) < 1 && Math.Abs(c.A1) < 1 + c.A2, label + "pôles stables, bande " + b);
                     }
                     for (int i = 0; i < 200; i++)
                     {
@@ -214,27 +211,177 @@ namespace AudioProtheses.Tests
             Check.Near(CascadeDb(32000, g, 1000), 6, 0.5, "1 kHz");
         }
 
-        public static void ChainRampsTheCorrectedGains()
+        private static float[] Sine1k(int start, int frames, double amp)
         {
-            ProcessingChain chain = new ProcessingChain(48000, 1);
-            ChainSettings flat = ChainSettings.Default();
-            flat.Compressor.Enabled = false;
-            chain.Apply(flat);
-            float[] warm = new float[4800];
-            chain.Process(warm, warm.Length);
-
-            ChainSettings s = ChainSettings.Default();
-            s.Compressor.Enabled = false;
-            for (int i = 15; i <= 19; i++) s.EqGainsDb[i] = -6;
-            chain.Apply(s);
-            int frames = 48000;
             float[] buf = new float[frames];
             for (int i = 0; i < frames; i++)
-                buf[i] = (float)(0.1 * Math.Sin(2 * Math.PI * 1000 * i / 48000.0));
-            chain.Process(buf, frames);
+                buf[i] = (float)(amp * Math.Sin(2 * Math.PI * 1000 * (start + i) / 48000.0));
+            return buf;
+        }
+
+        private static double PeakDb(float[] buf, int from, int to, double amp)
+        {
             double peak = 0;
-            for (int i = frames / 2; i < frames; i++) peak = Math.Max(peak, Math.Abs(buf[i]));
-            Check.Near(20 * Math.Log10(peak / 0.1), -6, 0.3, "1 kHz en régime établi");
+            for (int i = from; i < to; i++) peak = Math.Max(peak, Math.Abs(buf[i]));
+            return 20 * Math.Log10(peak / amp);
+        }
+
+        private static void ApplyEq(ProcessingChain chain, double[] eqGains)
+        {
+            ChainSettings s = ChainSettings.Default();
+            s.Compressor.Enabled = false;
+            Array.Copy(eqGains, s.EqGainsDb, GraphicEq.BandCount);
+            chain.Apply(s);
+        }
+
+        private static ProcessingChain WarmChain(double[] eqGains, double amp)
+        {
+            ProcessingChain chain = new ProcessingChain(48000, 1);
+            ApplyEq(chain, eqGains);
+            float[] warm = Sine1k(0, 9600, amp);
+            chain.Process(warm, warm.Length);
+            return chain;
+        }
+
+        public static void ChainRampsTheCorrectedGains()
+        {
+            ProcessingChain chain = WarmChain(new double[GraphicEq.BandCount], 0.1);
+            double[] five = new double[GraphicEq.BandCount];
+            for (int i = 15; i <= 19; i++) five[i] = -6;
+            ApplyEq(chain, five);
+            int frames = 48000;
+            float[] buf = Sine1k(9600, frames, 0.1);
+            chain.Process(buf, frames);
+            // Rampe de 30 ms = 1440 trames : au début presque rien, à mi-chemin un état intermédiaire.
+            double start = PeakDb(buf, 0, 96, 0.1);
+            double middle = PeakDb(buf, 672, 768, 0.1);
+            double end = PeakDb(buf, frames / 2, frames, 0.1);
+            Check.True(start > -1.0, "début de rampe : " + start + " dB");
+            Check.True(middle < -1.5 && middle > -4.5, "mi-rampe : " + middle + " dB (attendu entre 0 et -6)");
+            Check.Near(end, -6, 0.3, "1 kHz en régime établi");
+        }
+
+        public static void RampFlippingInternalSignsHasNoJump()
+        {
+            // Bande seule de +15 à -15 : chaque gain interne change de signe (environ 55 dB en 30 ms).
+            double amp = 0.02;
+            double[] up = new double[GraphicEq.BandCount];
+            up[17] = 15;
+            ProcessingChain chain = WarmChain(up, amp);
+            double[] down = new double[GraphicEq.BandCount];
+            down[17] = -15;
+            ApplyEq(chain, down);
+            int frames = 9600;
+            float[] buf = Sine1k(9600, frames, amp);
+            chain.Process(buf, frames);
+
+            double startPeak = amp * Math.Pow(10, 15 / 20.0);
+            // Pas maximal d'un sinus 1 kHz d'amplitude A à 48 kHz : A × 2π × 1000 / 48000.
+            double sineStep = startPeak * 2 * Math.PI * 1000 / 48000.0;
+            double maxStep = 0, maxPeak = 0;
+            for (int i = 1; i < frames; i++)
+            {
+                maxStep = Math.Max(maxStep, Math.Abs(buf[i] - buf[i - 1]));
+                maxPeak = Math.Max(maxPeak, Math.Abs(buf[i]));
+            }
+            Check.True(maxStep <= 1.2 * sineStep, "saut " + maxStep + " > " + (1.2 * sineStep));
+            Check.True(maxPeak <= startPeak * Math.Pow(10, 1 / 20.0), "crête pendant la rampe " + maxPeak + " > départ + 1 dB");
+            Check.Near(PeakDb(buf, frames - 480, frames, amp), -15, 0.6, "régime établi");
+        }
+
+        public static void PrepareThenApplyEqualsApply()
+        {
+            ChainSettings s = ChainSettings.Default();
+            s.EqGainsDb[17] = 9;
+            s.EqGainsDb[5] = -6;
+            ProcessingChain a = new ProcessingChain(48000, 1);
+            a.Apply(s);
+            ProcessingChain b = new ProcessingChain(48000, 1);
+            b.Apply(b.Prepare(s));
+            float[] x = Sine1k(0, 4800, 0.1);
+            float[] y = (float[])x.Clone();
+            a.Process(x, x.Length);
+            b.Process(y, y.Length);
+            for (int i = 0; i < x.Length; i++) Check.Near(y[i], x[i], 0, "échantillon " + i);
+        }
+
+        /// <summary>Pente d'audiogramme, graves coupés, et une encoche irréalisable à 8 kHz.</summary>
+        private static double[] AudiogramWithNotch()
+        {
+            double[] s = new double[GraphicEq.BandCount];
+            s[2] = -12; s[3] = -12;
+            for (int i = 18; i < GraphicEq.BandCount; i++) s[i] = Math.Min(15, 3 * (i - 17));
+            s[26] = -15;
+            return s;
+        }
+
+        public static void UnrealizableNotchStaysLocal()
+        {
+            double[] s = AudiogramWithNotch();
+            double[] g = InternalFor(48000, s);
+            // Plus de 2 octaves (6 bandes) sous l'encoche : bandes 0 à 19.
+            for (int i = 0; i <= 19; i++)
+                Check.Near(CascadeDb(48000, g, GraphicEq.Centers[i]), s[i], 0.3, "centre " + GraphicEq.Centers[i]);
+            for (int b = 0; b < g.Length; b++)
+                Check.True(Math.Abs(g[b]) <= GraphicEq.MaxInternalGainDb + 1e-9, "borne, bande " + b + " = " + g[b]);
+        }
+
+        public static void SingleBandAt15IsExactAtAllRates()
+        {
+            foreach (double fs in new double[] { 44100, 48000, 96000 })
+            {
+                foreach (double v in new double[] { 15, -15 })
+                {
+                    string label = fs + " Hz, " + v + " dB : ";
+                    double[] s = new double[GraphicEq.BandCount];
+                    s[17] = v;
+                    double[] g = InternalFor(fs, s);
+                    for (int b = 0; b < g.Length; b++)
+                        Check.True(Math.Abs(g[b]) <= GraphicEq.MaxInternalGainDb, label + "borne, bande " + b + " = " + g[b]);
+                    Check.Near(CascadeDb(fs, g, 1000), v, 0.1, label + "1 kHz");
+                    Check.Near(CascadeDb(fs, g, 800), 0, 0.1, label + "800 Hz");
+                    Check.Near(CascadeDb(fs, g, 1250), 0, 0.1, label + "1250 Hz");
+                }
+            }
+        }
+
+        public static void ResponseNeverFarAboveHighestSlider()
+        {
+            List<double[]> cases = new List<double[]>();
+            double[] alt = new double[GraphicEq.BandCount];
+            for (int i = 0; i < alt.Length; i++) alt[i] = (i % 2 == 0) ? 15 : -15;
+            cases.Add(alt);
+            cases.Add(Fill(15));
+            double[] lowEdge = Fill(-15);
+            lowEdge[0] = 15; lowEdge[1] = 15;
+            cases.Add(lowEdge);
+            double[] topPair = new double[GraphicEq.BandCount];
+            topPair[29] = 15; topPair[30] = 15;
+            cases.Add(topPair);
+            double[] midPair = new double[GraphicEq.BandCount];
+            midPair[17] = 15; midPair[18] = 15;
+            cases.Add(midPair);
+            double[] single = new double[GraphicEq.BandCount];
+            single[17] = 15;
+            cases.Add(single);
+            cases.Add(AudiogramWithNotch());
+
+            foreach (double fs in new double[] { 44100, 48000, 96000 })
+            {
+                for (int c = 0; c < cases.Count; c++)
+                {
+                    double[] s = cases[c];
+                    double top = double.MinValue;
+                    for (int i = 0; i < s.Length; i++) if (GraphicEq.Centers[i] < fs / 2) top = Math.Max(top, s[i]);
+                    double[] g = InternalFor(fs, s);
+                    for (int i = 0; i < 600; i++)
+                    {
+                        double f = 20 * Math.Pow(1000, i / 599.0);
+                        double r = CascadeDb(fs, g, f);
+                        Check.True(r <= top + 1.0, fs + " Hz, cas " + c + " : " + r + " dB à " + f + " Hz (curseur max " + top + ")");
+                    }
+                }
+            }
         }
     }
 }

@@ -15,6 +15,7 @@
 ## Reste à faire
 - [ ] Relecture de fin de branche (`reviewer`, `REVIEW.md`), puis fusion dans `main`.
 - [ ] Recette sur le PC pro : écouter l'égaliseur adouci (bandes larges Q = 2 + correction d'interaction entre bandes) et vérifier les préréglages existants (Plat, Graves +, Voix claire, Teams, préréglages personnels) — `docs\recette.md`, section Son.
+- [ ] Recette sur le PC pro : charge processeur de l'égaliseur adouci. Dès qu'un curseur n'est pas à 0, la correction donne un gain interne (parfois minuscule) à presque toutes les bandes : les 31 filtres tournent pour chaque échantillon et chaque canal. Mesurer dans le Gestionnaire des tâches (processus `powershell` d'AudioProtheses), avec un préréglage actif, surtout si la sortie est en 6 ou 8 canaux. Si c'est trop, piste : mettre à 0 les gains internes inférieurs à ~1e-3 dB.
 - [ ] Recette sur le PC pro : `docs\recette.md` (icône, menu, bulles, fenêtre ramenée au premier plan, vrai appel Teams, Bluetooth, démarrage après redémarrage, veille). Rien de cela n'a pu être constaté sur le PC de dev.
 
 ## Points ouverts

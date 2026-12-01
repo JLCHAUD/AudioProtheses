@@ -16,7 +16,8 @@ namespace AudioProtheses.Dsp
         public const int BandCount = 31;
         /// <summary>
         /// Q nominal des bandes. 4,32 (tiers d'octave « pur ») faisait des bosses de plusieurs dB entre
-        /// les centres. 2,0 donne une ondulation &lt; 0,1 dB après correction ; en dessous (1,8),
+        /// les centres. 2,0 donne, après correction, un plateau dont l'ondulation reste &lt; 0,2 dB de
+        /// 31,5 Hz à 16 kHz (mesuré : 0,08 dB à 48 kHz, 0,15 dB à 44,1 kHz ; testé) ; en dessous (1,8),
         /// une bande seule à ±15 entourée de 0 demande plus de ±30 dB internes.
         /// </summary>
         public const double Q = 2.0;
@@ -25,8 +26,9 @@ namespace AudioProtheses.Dsp
         /// <summary>
         /// Borne des gains internes. Le cas réaliste le plus exigeant, une bande seule à ±15 entourée
         /// de bandes à 0, demande ≈ ±28 dB (ses voisines tirent en sens inverse). Au-delà, les gains ne
-        /// font que se combattre entre voisines (réglages alternés irréalisables) : la correction se
-        /// régularise plutôt que de les laisser grandir. La sécurité auditive reste assurée par le limiteur.
+        /// font que se combattre entre voisines (réglage irréalisable : encoche isolée de 30 dB, curseurs
+        /// alternés) : la correction régularise les seules bandes concernées plutôt que de les laisser
+        /// grandir (voir EqCorrection). La sécurité auditive reste assurée par le limiteur.
         /// </summary>
         public const double MaxInternalGainDb = 30;
 

@@ -47,6 +47,20 @@ namespace AudioProtheses.Tests
             return l;
         }
 
+        public static void CurveFollowsEngineSampleRate()
+        {
+            using (Rig r = new Rig())
+            {
+                Check.Near(r.Form.CurveSampleRate, 48000, 0, "48 kHz tant que le moteur ne dit rien");
+                r.Engine.SampleRateValue = 96000;
+                r.Form.Tick40();
+                Check.Near(r.Form.CurveSampleRate, 96000, 0, "fréquence du moteur");
+                r.Engine.SampleRateValue = 0;
+                r.Form.Tick40();
+                Check.Near(r.Form.CurveSampleRate, 96000, 0, "fréquence inconnue : on garde la dernière");
+            }
+        }
+
         public static void SelectPresetAppliesChain()
         {
             using (Rig r = new Rig())

@@ -15,6 +15,7 @@ Date : ____ · Version du zip : ____ · Prothèses : ____
 - [ ] Les haut-parleurs du PC sont coupés : aucun son dans la pièce, et pas de larsen.
 - [ ] Brut / Traité : on entend la différence ; aucun clic en basculant ni en bougeant un curseur.
 - [ ] **Égaliseur adouci** : baisser 4 ou 5 curseurs voisins (par exemple 630 Hz à 1,6 kHz à −6) : la courbe forme un plateau lisse, sans bosses entre les curseurs, et le son ne « grésille » pas d'un réglage à l'autre. Remonter un seul curseur à +6 : la bosse est nette et localisée. Impression d'écoute : ____.
+- [ ] Charge processeur avec un préréglage actif (Gestionnaire des tâches, processus `powershell` d'AudioProtheses) : noter le pourcentage, et le nombre de canaux de la sortie (⚙ → Diagnostic) : ____ % / ____ canaux.
 - [ ] Préréglages existants après l'adoucissement (Plat, Graves +, Voix claire, Teams, et les préréglages personnels déjà enregistrés) : ils sonnent comme avant ou mieux, sans excès ni manque nouveau ; noter ceux à retoucher : ____.
 - [ ] Préréglages (Plat, Graves +, Voix claire, Teams, un préréglage personnel enregistré puis rechargé) : le son change comme attendu, « (modifié) » apparaît puis disparaît à l'enregistrement.
 - [ ] Le spectre et les niveaux bougent en temps réel ; l'indicateur du limiteur s'allume sur un son très fort.

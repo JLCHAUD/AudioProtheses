@@ -55,7 +55,9 @@ namespace AudioProtheses.Audio
         private volatile ManualResetEvent stopEvent;
 
         // Partagé avec le fil UI : protégé par sync (verrous courts, jamais d'appel externe dedans
-        // sauf ProcessingChain.Apply/Bypass, qui ne reprennent pas ce verrou).
+        // sauf ProcessingChain.Apply(Prepared)/Bypass, rapides et qui ne reprennent pas ce verrou ;
+        // le calcul coûteux, ProcessingChain.Prepare, se fait hors du verrou). Exception : le premier
+        // Apply d'une chaîne neuve, dans Reopen, une fois par ouverture du flux.
         private readonly object sync = new object();
         private EngineState state = EngineState.Stopped;
         private string statusMessage = MsgStopped;
@@ -182,6 +184,26 @@ namespace AudioProtheses.Audio
         public void ApplySettings(ChainSettings s)
         {
             ChainSettings c = s == null ? ChainSettings.Default() : s.Clone();
+            // La correction de l'égaliseur (~1 à 2 ms) se calcule hors du verrou que prend le fil audio ;
+            // sous le verrou, seulement le dépôt du résultat. Si la chaîne a changé entre-temps
+            // (réouverture du flux), on recommence avec la nouvelle.
+            ProcessingChain chain;
+            lock (sync) { chain = currentChain; }
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                ProcessingChain.Prepared p = chain != null ? chain.Prepare(c) : null;
+                lock (sync)
+                {
+                    if (currentChain == chain)
+                    {
+                        settings = c;
+                        if (chain != null) chain.Apply(p);
+                        return;
+                    }
+                    chain = currentChain;
+                }
+            }
+            // Réouvertures en rafale (rarissime) : dépôt complet sous le verrou.
             lock (sync)
             {
                 settings = c;
