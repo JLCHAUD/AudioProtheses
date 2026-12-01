@@ -120,6 +120,12 @@ namespace AudioProtheses.Ui
             return new MainForm(new PreviewEngine(), s, new PresetStore(dir), dir, FakeOutputs);
         }
 
+        /// <summary>Appelle exit dès que la fenêtre devient invisible (testable sans boucle de messages).</summary>
+        internal static void ExitWhenHidden(Form f, Action exit)
+        {
+            f.VisibleChanged += delegate(object s, EventArgs e) { if (!f.Visible) exit(); };
+        }
+
         public static void Show()
         {
             string dir = NewTempDir();
@@ -129,6 +135,8 @@ namespace AudioProtheses.Ui
                 using (MainForm f = Build(dir, false))
                 {
                     f.StartPosition = FormStartPosition.CenterScreen;
+                    // La croix cache la fenêtre au lieu de la fermer : on quitte la boucle quand elle se cache.
+                    ExitWhenHidden(f, delegate { Application.ExitThread(); });
                     Application.Run(f);
                 }
             }

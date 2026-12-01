@@ -155,6 +155,45 @@ namespace AudioProtheses.Tests
             }
         }
 
+        public static void EditsDoNotReadPresetsFromDisk()
+        {
+            using (Rig r = new Rig())
+            {
+                string err;
+                r.Form.SetBandGain(3, 4);
+                Check.True(r.Form.SavePresetAs("Mon réglage", out err), "enregistrement : " + err);
+                // Sans le dossier des préréglages, toute lecture disque verrait un préréglage absent.
+                Directory.Delete(Path.Combine(r.Dir, "presets"), true);
+                for (int i = 0; i < 20; i++) r.Form.SetBandGain(i, (i % 5) - 2);
+                Check.True(r.Form.CanRenameOrDelete, "Renommer et Supprimer gardent leur état (personnel)");
+                Check.True(r.Form.PresetDisplayName.EndsWith("(modifié)"), "nom modifié");
+
+                r.Form.SelectPreset("Graves +");
+                Directory.CreateDirectory(Path.Combine(r.Dir, "presets"));
+                Directory.Delete(Path.Combine(r.Dir, "presets"), true);
+                for (int i = 0; i < 20; i++) r.Form.SetBandGain(i, 1);
+                Check.True(!r.Form.CanRenameOrDelete, "Renommer et Supprimer restent grisés (fourni)");
+            }
+        }
+
+        public static void PreviewExitsLoopWhenHidden()
+        {
+            using (Rig r = new Rig())
+            {
+                int exits = 0;
+                Preview.ExitWhenHidden(r.Form, delegate { exits++; });
+                // Fenêtre transparente, hors barre des tâches, le temps du test.
+                r.Form.ShowInTaskbar = false;
+                r.Form.Opacity = 0;
+                r.Form.Show();
+                Check.Equal(exits, 0, "pas de sortie tant que la fenêtre est visible");
+                r.Form.Close();   // CloseReason.UserClosing : la fenêtre se cache au lieu de se fermer
+                Check.True(!r.Form.Visible, "fenêtre cachée par la croix");
+                Check.True(!r.Form.IsDisposed, "fenêtre non détruite");
+                Check.Equal(exits, 1, "sortie de boucle demandée une fois");
+            }
+        }
+
         public static void HiddenFormStopsTimer()
         {
             using (Rig r = new Rig())

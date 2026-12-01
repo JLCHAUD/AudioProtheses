@@ -231,6 +231,7 @@ namespace AudioProtheses.Ui
         private int analyzerRate;
         private List<OutputDevice> outputItems = new List<OutputDevice>();
         private bool built;
+        private bool currentPresetIsCustom;   // le préréglage courant est personnel (renommable, supprimable)
         private bool updating;
         private bool saveDirty;
         private string saveError;
@@ -310,11 +311,7 @@ namespace AudioProtheses.Ui
         /// <summary>Vrai si le préréglage courant est personnel (donc renommable et supprimable).</summary>
         public bool CanRenameOrDelete
         {
-            get
-            {
-                Preset p = presets.Find(settings.CurrentPreset);
-                return p != null && !p.BuiltIn;
-            }
+            get { return currentPresetIsCustom; }   // mémorisé : aucune lecture disque pendant un glisser
         }
 
         public void SelectPreset(string name)
@@ -325,6 +322,7 @@ namespace AudioProtheses.Ui
             settings.Chain.Clamp();
             settings.CurrentPreset = p.Name;
             settings.PresetModified = false;
+            currentPresetIsCustom = !p.BuiltIn;
             engine.ApplySettings(settings.Chain.Clone());
             ScheduleSave();
             LoadControlsFromSettings();
@@ -386,6 +384,7 @@ namespace AudioProtheses.Ui
             if (!presets.TrySave(p, out error)) return false;
             settings.CurrentPreset = p.Name;
             settings.PresetModified = false;
+            currentPresetIsCustom = true;
             PopulatePresets();
             UpdatePresetUi();
             ScheduleSave();
@@ -397,6 +396,7 @@ namespace AudioProtheses.Ui
             string n = (newName ?? "").Trim();
             if (!presets.TryRename(settings.CurrentPreset, n, out error)) return false;
             settings.CurrentPreset = n;
+            currentPresetIsCustom = true;
             PopulatePresets();
             UpdatePresetUi();
             ScheduleSave();
@@ -957,6 +957,9 @@ namespace AudioProtheses.Ui
         private void PopulatePresets()
         {
             List<Preset> all = presets.All();
+            currentPresetIsCustom = false;
+            foreach (Preset p in all)
+                if (string.Equals(p.Name, settings.CurrentPreset, StringComparison.OrdinalIgnoreCase)) { currentPresetIsCustom = !p.BuiltIn; break; }
             updating = true;
             try
             {
