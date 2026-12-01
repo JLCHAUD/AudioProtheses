@@ -28,4 +28,4 @@
 - Captures d'écran de l'app du Store « Equalizer & Surround SoundFx » attendues de Jean-Luc pour la mise en page.
 - Valeurs des préréglages fournis à affiner avec Jean-Luc.
 
-**REPRENDRE ICI →** recette sur le PC pro après la dernière version mail : première mise à jour par le raccourci « Mettre à jour AudioProtheses », pause/veille des prothèses, égaliseur adouci (`docsecette.md`).
+**REPRENDRE ICI →** recette sur le PC pro après la dernière version mail : première mise à jour par le raccourci « Mettre à jour AudioProtheses », pause/veille des prothèses, égaliseur adouci (`docs\recette.md`).
