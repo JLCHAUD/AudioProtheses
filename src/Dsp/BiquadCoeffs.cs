@@ -25,6 +25,34 @@ namespace AudioProtheses.Dsp
             return c;
         }
 
+        /// <summary>Plafond de la compensation de la déformation bilinéaire (voir PeakingWarped).</summary>
+        public const double MaxWarpFactor = 2.0;
+
+        /// <summary>
+        /// Filtre en cloche à largeur de bande constante en octaves : q fixe la largeur à basse
+        /// fréquence, et près de Nyquist la largeur est élargie de w0/sin(w0) pour compenser le
+        /// resserrement dû à la transformation bilinéaire. Ce facteur est plafonné à MaxWarpFactor :
+        /// sans plafond, une bande 20 kHz à 44,1 kHz deviendrait une étagère couvrant tout l'aigu.
+        /// Loin de Nyquist, identique à Peaking(sampleRate, freq, q, gainDb).
+        /// </summary>
+        public static BiquadCoeffs PeakingWarped(double sampleRate, double freq, double q, double gainDb)
+        {
+            double w0 = 2.0 * Math.PI * freq / sampleRate;
+            double s = Math.Sin(w0);
+            double warp = s > 1e-9 ? w0 / s : MaxWarpFactor;
+            if (warp > MaxWarpFactor) warp = MaxWarpFactor;
+            // sinh(ln2/2 · BW) = 1/(2q) à basse fréquence ; la demi-largeur est multipliée par warp.
+            double halfBw = Asinh(1.0 / (2.0 * q));
+            double alpha = s * Math.Sinh(halfBw * warp);
+            double qEff = s / (2.0 * alpha);
+            return Peaking(sampleRate, freq, qEff, gainDb);
+        }
+
+        private static double Asinh(double x)
+        {
+            return Math.Log(x + Math.Sqrt(x * x + 1.0));
+        }
+
         public static BiquadCoeffs Identity()
         {
             BiquadCoeffs c = new BiquadCoeffs();

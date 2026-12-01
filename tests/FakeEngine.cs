@@ -16,6 +16,7 @@ namespace AudioProtheses.Tests
         public double OutputVolume = 1;
         public bool OutputVolumeKnown = true;
         public bool OutputIsHandsFree;
+        public int SampleRateValue = 48000;
         public EngineState StateValue = EngineState.Running;
 
         // Pause et veille : la pause simule ce que fait le vrai moteur (état Paused, rendu fermé).
@@ -100,7 +101,7 @@ namespace AudioProtheses.Tests
             s.CompressorReductionDb = -3;
             s.LimiterReductionDb = 0;
             s.LimiterWorkingHard = false;
-            s.SampleRate = 48000;
+            s.SampleRate = SampleRateValue;
             s.Channels = 2;
             s.Format = "48000 Hz, 2 canaux, float 32";
             s.CapturedFrames = 48000;

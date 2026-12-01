@@ -220,7 +220,10 @@ namespace AudioProtheses.Ui
         private readonly PresetStore presets;
         private readonly string settingsDir;
         private readonly Func<List<OutputDevice>> listOutputs;
-        private readonly GraphicEq curveEq = new GraphicEq(48000, 2);
+        // Courbe affichée : calculée à la fréquence réelle du moteur (48 kHz tant qu'elle est inconnue),
+        // car la correction et la compensation près de Nyquist en dépendent au-dessus de ~12 kHz.
+        private GraphicEq curveEq = new GraphicEq(48000, 2);
+        private double curveRate = 48000;
         private readonly float[] spectrumBuf = new float[SpectrumAnalyzer.Size];
         private readonly Timer uiTimer = new Timer();
         private readonly Timer saveTimer = new Timer();
@@ -550,9 +553,26 @@ namespace AudioProtheses.Ui
                 meterReduction.ValueDb = -Math.Abs(st.CompressorReductionDb);
                 limiterLabel.Text = st.LimiterWorkingHard ? "Limiteur : travaille" : "Limiteur : repos";
                 limiterLabel.ForeColor = st.LimiterWorkingHard ? Theme.Warn : Theme.Muted;
+                UpdateCurveRate(st.SampleRate);
                 UpdateSpectrum(st);
             }
             RefreshStatus(st);
+        }
+
+        /// <summary>Fréquence d'échantillonnage utilisée pour la courbe de l'égaliseur.</summary>
+        internal double CurveSampleRate
+        {
+            get { return curveRate; }
+        }
+
+        private void UpdateCurveRate(int rate)
+        {
+            if (rate <= 0 || rate == curveRate) return;
+            GraphicEq fresh = new GraphicEq(rate, 2);
+            fresh.SetGains(settings.Chain.EqGainsDb);
+            curveEq = fresh;
+            curveRate = rate;
+            eqGraph.Invalidate();
         }
 
         private void UpdateSpectrum(EngineStats st)
