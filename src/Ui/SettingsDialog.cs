@@ -193,7 +193,7 @@ namespace AudioProtheses.Ui
                 string vol;
                 if (!st.OutputVolumeKnown) vol = "inconnu";
                 else if (st.OutputMuted) vol = "coupée";
-                else vol = Math.Round(st.OutputVolume * 100).ToString("F0", inv) + " %";
+                else vol = Math.Round(st.OutputVolume * 100, MidpointRounding.AwayFromZero).ToString("F0", inv) + " %";
                 sb.AppendLine("Volume Windows de la sortie : " + vol);
             }
             else

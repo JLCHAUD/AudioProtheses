@@ -1,29 +1,32 @@
-# Revue — agent/zip-mail — 2026-12-01
-Verdict : À CORRIGER (rien de bloquant)
-verify : vert (`powershell -NoProfile -File scripts/verify.ps1`, code de sortie 0 ; 124 réussis, 0 échec, 8 sautés)
+# Revue — agent/sortie-coupee — 2026-12-01
+Verdict : À CORRIGER
+verify : vert (`scripts/verify.ps1 -Device` → code de sortie 0, « 136 réussis, 0 échec », dont EngineTests.OutputVolumeBecomesKnown, MainFormTests.MutedOutputShowsBannerThenClears, OutputVolumeWarningText, DiagnosticShowsWindowsVolume)
+
+## Points vérifiés sans défaut
+- Table virtuelle `IAudioEndpointVolume` (src/Interop/CoreAudio.cs:130-151) comparée à `endpointvolume.h` (le commentaire dit `audioendpoints.h`, c'est `endpointvolume.h`) : IID 5CDF2C82-841E-4546-9722-0CF74078229A exact ; 18 méthodes dans l'ordre exact (Register/Unregister, GetChannelCount, SetMasterVolumeLevel, SetMasterVolumeLevelScalar, GetMasterVolumeLevel, GetMasterVolumeLevelScalar, SetChannelVolumeLevel, SetChannelVolumeLevelScalar, GetChannelVolumeLevel, GetChannelVolumeLevelScalar, SetMute, GetMute, GetVolumeStepInfo, VolumeStepUp, VolumeStepDown, QueryHardwareSupport, GetVolumeRange). Nombre de paramètres juste partout ; les `float` par valeur sont bien des `float`, `UINT` en `uint`, tous les pointeurs en `IntPtr`. Sans `PreserveSig`, un HRESULT d'échec lève une COMException, attrapée dans `TryReadEndpointVolume`. `GetMute` : `[MarshalAs(UnmanagedType.Bool)] out bool` = BOOL* 4 octets, correct.
+- Aucune méthode `Set*`, `VolumeStep*` ni `SetMute` n'est appelée dans le dépôt (recherche sur tout le worktree) ; le test Device ne fait que lire.
+- Cycle de vie : `EndpointVolume` est relâché dans `Close` (AudioEngine.cs:1081), qui sert aussi au chemin d'échec d'`Open` (l.796) et à `ProbeOpenRefusedAsLoop`. La garde anti-larsen lève avant l'activation. Lecture et fermeture se font sur le fil audio seulement ; `PublishOutputVolume` ne peut pas lever (tout est dans un try, l'écriture sous verrou ne lève pas).
+- Bandeau : masqué hors Running (RefreshStatus après StateChanged), prioritaire sur les mains libres, LoopPrevented reste au-dessus. Rafraîchi à la réouverture de la fenêtre (OnVisibleChanged → Tick40).
 
 ## Problèmes (du plus grave au moins grave)
-1. [À CORRIGER] LISEZMOI.md (étapes 3 et 4 de la mise à jour) — la commande de renommage utilise `Move-Item $_.FullName ...`, c'est-à-dire `-Path`, qui interprète les jokers. Si le dossier extrait contient `[` ou `]` (testé : `Dos [1] x`), les `.ps1.txt` ne sont pas renommés, et la commande n'affiche aucune erreur. Ensuite `Install.ps1` est introuvable. Peu probable, car Windows nomme les doublons « (1) » et non « [1] ». Le correctif coûte peu : `Move-Item -LiteralPath $_.FullName -Destination (...)`.
-2. [À CORRIGER] scripts/Package.ps1:31 — aucun test ne couvre `-PourMail`. `verify.ps1` ne lance pas `Package.ps1`. Une régression (suffixe, extension, entrée oubliée) ne serait vue qu'à l'ouverture du zip. Au minimum, un test qui produit le zip mail et vérifie 3 entrées `.ps1.txt`, 0 `.ps1`, et que le zip normal garde 3 `.ps1` et 0 `.txt`.
-3. [Mineur] LISEZMOI.md — `-Filter *.ps1.txt` suit les règles de correspondance avec les noms courts 8.3 du FS (cas `.txtx`). Aucun fichier du paquet n'est concerné. Pas d'action.
-
-## Vérifié, sans défaut
-- Zip normal : mêmes 37 entrées qu'avant (3 `.ps1`, aucun `.txt`), noms avec `/`. Le chemin de code sans `-PourMail` est inchangé : suffixe vide, message identique.
-- Zip mail : `AudioProtheses.ps1.txt`, `Install.ps1.txt`, `scripts/Import-Sources.ps1.txt`, rien d'autre de renommé (`.cs` et `LISEZMOI.md` intacts).
-- Commande de renommage, exécutée en PowerShell 5.1 :
-  - chemin avec espaces : OK ;
-  - par-dessus un `Install.ps1` existant : remplacé (`-Force`), contenu = le nouveau ;
-  - rien d'autre n'est touché ;
-  - renommer pendant l'énumération ne pose pas de problème.
-- Ordre des étapes : installation 1 à 5, mise à jour 1 à 6, renvois « étape 3 », « étape 4 » et « étape 5 » cohérents. Le renommage vient avant `Unblock-File`, ce qui convient (le déplacement conserve la marque Zone.Identifier, et `Unblock-File` la retire ensuite).
-- BOM de `scripts/Package.ps1` : EF BB BF présent, identique à `main`.
-- Aucun secret ni fichier interdit dans le diff. Le worktree est propre après la génération des zips, car `dist\` est ignoré.
+1. [À CORRIGER] src/Ui/MainForm.cs:552 + src/Ui/TrayController.cs:105-118 — Scénario d'origine : sur le PC pro, l'app démarre réduite (`-Minimized`, icône seule). La sortie est coupée dans Windows. L'état reste Running, donc l'icône ne montre aucune bulle : les bulles ne partent qu'aux changements d'état et une coupure n'en est pas un. Le minuteur de la fenêtre est arrêté quand elle est cachée (`UpdateTimerState`). Jean-Luc n'est donc averti que s'il pense à ouvrir la fenêtre. C'est le cas exact qui a motivé la tâche (« tout semblait fonctionner »). Il faudrait une bulle ou un changement d'icône quand l'avertissement apparaît alors que la fenêtre est cachée, ou alors acter que ce n'est pas couvert. La décision revient à Jean-Luc.
+2. [À CORRIGER] tests/EngineTests.cs:186 + src/Audio/AudioEngine.cs:848 — Le test « volume entre 0 et 1 » ne peut pas échouer sur le contenu lu, parce que `TryReadEndpointVolume` borne déjà la valeur à [0,1]. Si la méthode pointait sur le mauvais emplacement de la table (par exemple `GetMasterVolumeLevel`, qui rend des dB négatifs), la valeur serait bornée à 0 et le test passerait quand même. La vraie coupure n'est pas vérifiée non plus, ce qui est normal puisqu'on ne touche pas au système. En pratique, ce test prouve seulement que l'activation et l'appel ne lèvent pas. Mutations qu'aucun test ne détecte : décaler `GetMasterVolumeLevelScalar` d'un emplacement ; inverser `GetMute` (`muted = !m`) côté moteur, puisque seuls le faux moteur et la fonction pure sont testés ; retirer `Release(s.EndpointVolume)` (fuite non mesurée). Mutations bien détectées : retirer l'appel à `PublishOutputVolume`, retirer la remise à zéro dans `CloseStream`, changer le seuil 0,01 → 0,02, retirer la priorité sur les mains libres (à condition que le bandeau soit testé avec mains libres et coupure à la fois, ce que `MutedOutputShowsBannerThenClears` ne fait pas : le faux moteur a `OutputIsHandsFree = false`, donc une inversion de priorité passe aussi). Je n'ai pas eu le rapport de mutations du fabricant : ce jugement porte sur le code.
+3. [À CORRIGER] tests/MainFormTests.cs:232-252 — Absences de test, en plus du point précédent. La priorité « coupée > mains libres » n'est pas testée (voir 2). L'absence de bandeau hors Running non plus : `FakeEngine` reste Running pendant tout le test. Si on retire `state == EngineState.Running &&` à MainForm.cs:552, le bandeau s'affiche en « En attente des prothèses » avec une valeur périmée, et aucun test ne le voit.
+4. [MINEUR] src/Ui/MainForm.cs:465 — Seuil `volume <= 0.01`. Avec le curseur Windows à 1 %, le scalaire vaut 0.01f, soit 0.0099999998 en double, donc ≤ 0.01. Le bandeau dit alors « est à 0 dans Windows » pendant que le diagnostic affiche « 1 % ». Le texte contredit le diagnostic. Le niveau reste quasi inaudible, donc l'alerte elle-même est justifiée.
+5. [MINEUR] src/Interop/CoreAudio.cs:127 — Le commentaire cite `audioendpoints.h` ; l'interface est déclarée dans `endpointvolume.h`. Sans effet sur le code, mais quiconque revérifie la table ira chercher dans le mauvais en-tête.
 
 ## Non vérifié
-- Messagerie réelle (Gmail et messagerie de l'entreprise) : seule l'acceptation des `.ps1.txt` reste à constater sur le PC pro.
-- Mise à jour réelle avec l'app installée (raccourcis, démarrage auto) : `Install.ps1` non lancé, comme demandé.
-- Stratégie RemoteSigned du PC cible : non reproductible ici.
+- Comportement réel sur les prothèses Bluetooth (PC pro) : volume absolu AVRCP, coupure côté prothèses, sortie mains libres. Le PC de dev n'a que la Realtek. Cette vérification est prévue dans docs/recette.md.
+- Coupure réelle : non testée, puisque ni l'app ni la revue n'ont le droit de modifier la coupure ou le volume de Windows.
+- Fuite COM sur des heures de reconnexions : par lecture, un Release par activation ; non mesuré (pas d'essai de longue durée).
+- Coût des deux appels COM (RPC vers audiosrv) une fois par seconde sur le fil MMCSS, avant `Pump` : non mesuré, probablement négligeable devant ~30 ms de tampon.
+- App et Install.ps1 non lancés (consigne) ; aperçu PNG du bandeau non regardé.
 
 ## Suites
-- Point 1 corrigé : `Move-Item -LiteralPath … -Destination …` aux deux endroits du LISEZMOI.
-- Point 2 laissé de côté : `verify.ps1` ne teste que le C# ; le contenu du zip mail a été vérifié à la main (0 `.ps1`, 3 `.ps1.txt`, renommage puis BOM conservé). À ajouter si `Package.ps1` évolue encore.
+Tous les points à corriger de la revue sont traités dans le commit `fix: alerter aussi fenêtre cachée et renforcer les tests du volume de sortie`.
+1. Alerte fenêtre cachée : `TrayController` a son propre minuteur (1 s, disposé au `Dispose`) qui lit `GetStats()`. Au passage à « coupée ou à 0 » (Running, volume connu), une seule bulle part avec le texte de `OutputVolumeWarning` ; l'infobulle de l'icône dit « Sortie coupée dans Windows » tant que c'est le cas. Logique de passage : `TrayController.VolumeAlertStep` (pure), testée par `TrayBalloonFiresOncePerTransition`. Mutation « bulle à chaque tick » : détectée.
+2. Tests Device : `EndpointVolumeReadsCoherentValues` lit `IAudioEndpointVolume` en direct (scalaire dans [0,1], dB ≤ 0, cohérence ; `GetMasterVolumeLevel(out float)` ajoutée). Mutation « permutation des deux lecteurs dans la table virtuelle » : détectée. `EnginePublishesWindowsMuteState` compare `OutputMuted` du moteur à `GetMute` lu directement. Mutation `muted = !m` : détectée.
+3. Bandeau : `MutedBannerBeatsHandsFreeBanner` et `NoVolumeBannerWhenNotRunning` (FakeEngine : mains libres et état réglables). Mutations « priorité inversée » et « sans condition Running » : détectées.
+4. Seuil du bandeau « à 0 » : volume < 0,005 (arrondi au pour cent = 0 %), comme le diagnostic, qui arrondit désormais le demi vers le haut. Tests alignés (0,4 % avertit ; 0,5 % et 1 % non).
+5. Commentaire de `CoreAudio.cs` corrigé : `endpointvolume.h`.
+Reste non vérifié : coupure réelle, bulle réelle sur le PC pro (à cocher dans `docs/recette.md`).

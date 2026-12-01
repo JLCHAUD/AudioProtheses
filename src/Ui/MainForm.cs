@@ -463,7 +463,7 @@ namespace AudioProtheses.Ui
             if (!known) return null;
             string what;
             if (muted) what = "coupée";
-            else if (volume <= 0.01) what = "à 0";
+            else if (volume < 0.005) what = "à 0";   // arrondi au pour cent = 0 %, comme le diagnostic
             else return null;
             return "La sortie des prothèses est " + what + " dans Windows : tu n'entends rien. "
                 + "Paramètres → Système → Son → clique sur tes prothèses et réactive le son.";

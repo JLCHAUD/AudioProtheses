@@ -14,6 +14,7 @@ namespace AudioProtheses.Ui
     {
         private const int MaxTipLength = 63;      // limite de NotifyIcon.Text
         private const int MaxBalloonLength = 200;
+        private const int VolumeCheckMs = 1000;
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool DestroyIcon(IntPtr handle);
@@ -33,6 +34,8 @@ namespace AudioProtheses.Ui
         private readonly EventHandler stateHandler;
         private EngineState lastState;
         private bool hadProblem;
+        private bool volumeWarned;               // la sortie est coupée ou à 0 dans Windows (dernière vérification)
+        private readonly Timer volumeTimer = new Timer();   // actif même fenêtre cachée
         private bool disposed;
 
         public TrayController(MainForm form, IEngine engine, PresetStore presets, Action quit)
@@ -71,6 +74,38 @@ namespace AudioProtheses.Ui
 
             stateHandler = new EventHandler(OnEngineStateChanged);
             engine.StateChanged += stateHandler;
+
+            volumeTimer.Interval = VolumeCheckMs;
+            volumeTimer.Tick += delegate(object s, EventArgs e) { CheckOutputVolume(); };
+            volumeTimer.Start();
+        }
+
+        /// <summary>
+        /// Une coupure de la sortie n'est pas un changement d'état et le minuteur de la fenêtre dort quand elle est cachée :
+        /// l'icône surveille elle-même. Renvoie le texte de la bulle quand l'avertissement APPARAÎT (une fois par passage), sinon null.
+        /// « warned » mémorise l'état précédent (fonction pure, testable).
+        /// </summary>
+        internal static string VolumeAlertStep(EngineState state, EngineStats st, ref bool warned)
+        {
+            string warning = null;
+            if (state == EngineState.Running && st != null)
+                warning = MainForm.OutputVolumeWarning(st.OutputVolumeKnown, st.OutputMuted, st.OutputVolume);
+            bool now = warning != null;
+            bool fire = now && !warned;
+            warned = now;
+            return fire ? warning : null;
+        }
+
+        internal void CheckOutputVolume()
+        {
+            if (disposed || form.IsDisposed) return;
+            EngineStats st = null;
+            try { st = engine.GetStats(); }
+            catch (Exception) { st = null; }
+            bool before = volumeWarned;
+            string text = VolumeAlertStep(engine.State, st, ref volumeWarned);
+            if (volumeWarned != before) ApplyState();
+            if (text != null) Balloon(text, ToolTipIcon.Warning);
         }
 
         /// <summary>Affiche la fenêtre et la met au premier plan (à appeler sur le fil de l'interface).</summary>
@@ -134,11 +169,17 @@ namespace AudioProtheses.Ui
         {
             EngineState s = engine.State;
             icon.Icon = IconFor(s);
-            icon.Text = TipText(s, engine.StatusMessage);
+            icon.Text = TipText(s, engine.StatusMessage, volumeWarned);
         }
 
         internal static string TipText(EngineState state, string message)
         {
+            return TipText(state, message, false);
+        }
+
+        internal static string TipText(EngineState state, string message, bool outputMuted)
+        {
+            if (outputMuted) message = "Sortie coupée dans Windows";
             string t = "AudioProtheses — " + (string.IsNullOrEmpty(message) ? state.ToString() : message);
             return t.Length > MaxTipLength ? t.Substring(0, MaxTipLength) : t;
         }
@@ -191,6 +232,8 @@ namespace AudioProtheses.Ui
             disposed = true;
             try { engine.StateChanged -= stateHandler; }
             catch (Exception) { }
+            volumeTimer.Stop();
+            volumeTimer.Dispose();
             icon.Visible = false;
             icon.Dispose();
             menu.Dispose();

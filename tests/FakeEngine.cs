@@ -15,6 +15,8 @@ namespace AudioProtheses.Tests
         public bool OutputMuted;
         public double OutputVolume = 1;
         public bool OutputVolumeKnown = true;
+        public bool OutputIsHandsFree;
+        public EngineState StateValue = EngineState.Running;
 
         private bool bypass;
         private string restoreCandidateId;
@@ -47,7 +49,7 @@ namespace AudioProtheses.Tests
 
         public EngineState State
         {
-            get { return EngineState.Running; }
+            get { return StateValue; }
         }
 
         public string StatusMessage
@@ -77,7 +79,7 @@ namespace AudioProtheses.Tests
             s.SilenceFills = 0;
             s.Drops = 0;
             s.LatencyMs = 30;
-            s.OutputIsHandsFree = false;
+            s.OutputIsHandsFree = OutputIsHandsFree;
             s.OutputVolumeKnown = OutputVolumeKnown;
             s.OutputMuted = OutputMuted;
             s.OutputVolume = OutputVolume;

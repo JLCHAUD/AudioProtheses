@@ -124,7 +124,7 @@ namespace AudioProtheses.Interop
         void SetDuckingPreference([MarshalAs(UnmanagedType.Bool)] bool optOut);
     }
 
-    // Volume et coupure d'un périphérique (audioendpoints.h). L'app ne fait que LIRE : GetMasterVolumeLevelScalar
+    // Volume et coupure d'un périphérique (endpointvolume.h). L'app ne fait que LIRE : GetMasterVolumeLevelScalar, GetMasterVolumeLevel
     // et GetMute ont leur vraie signature ; les autres gardent l'ordre de la table virtuelle et ne sont jamais appelées.
     // Tailles : GUID* = IntPtr, UINT = uint, float par valeur = float (4 octets), BOOL = 4 octets.
     [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -135,7 +135,7 @@ namespace AudioProtheses.Interop
         void GetChannelCount(IntPtr channelCount);
         void SetMasterVolumeLevel(float levelDb, IntPtr eventContext);
         void SetMasterVolumeLevelScalar(float level, IntPtr eventContext);
-        void GetMasterVolumeLevel(IntPtr levelDb);
+        void GetMasterVolumeLevel(out float levelDb);
         void GetMasterVolumeLevelScalar(out float level);
         void SetChannelVolumeLevel(uint channel, float levelDb, IntPtr eventContext);
         void SetChannelVolumeLevelScalar(uint channel, float level, IntPtr eventContext);

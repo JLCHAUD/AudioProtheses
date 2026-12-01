@@ -224,8 +224,9 @@ namespace AudioProtheses.Tests
             Check.True(muted.Contains("tu n'entends rien") && muted.Contains("réactive le son"), "coupée : consigne complète");
             string zero = MainForm.OutputVolumeWarning(true, false, 0.0);
             Check.True(zero != null && zero.Contains("est à 0 dans Windows"), "volume 0 : « est à 0 »");
-            Check.True(MainForm.OutputVolumeWarning(true, false, 0.01) != null, "volume 0,01 : avertissement");
-            Check.True(MainForm.OutputVolumeWarning(true, false, 0.02) == null, "volume 0,02 : rien");
+            Check.True(MainForm.OutputVolumeWarning(true, false, 0.004) != null, "volume 0,4 % (affiché 0 %) : avertissement");
+            Check.True(MainForm.OutputVolumeWarning(true, false, 0.01f) == null, "volume 1 % (affiché 1 %) : rien, pas de contradiction avec le diagnostic");
+            Check.True(MainForm.OutputVolumeWarning(true, false, 0.005) == null, "volume 0,5 % (affiché 1 %) : rien");
             Check.True(MainForm.OutputVolumeWarning(true, false, 1.0) == null, "volume normal : rien");
             Check.True(MainForm.OutputVolumeWarning(false, true, -1) == null, "inconnu : rien, même si le drapeau dit coupé");
             Check.True(MainForm.OutputVolumeWarning(false, false, 0) == null, "inconnu à 0 : rien");
@@ -250,6 +251,64 @@ namespace AudioProtheses.Tests
                 r.Form.Tick40();
                 Check.True(r.Form.BannerText == null, "volume inconnu : pas de bandeau");
             }
+        }
+
+        public static void MutedBannerBeatsHandsFreeBanner()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Engine.OutputIsHandsFree = true;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText != null && r.Form.BannerText.Contains("mains libres"), "mains libres seul : bandeau mains libres");
+                r.Engine.OutputMuted = true;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText != null && r.Form.BannerText.Contains("est coupée"), "coupée et mains libres : « coupée » gagne : " + r.Form.BannerText);
+                r.Engine.OutputMuted = false;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText != null && r.Form.BannerText.Contains("mains libres"), "son rétabli : retour au bandeau mains libres");
+            }
+        }
+
+        public static void NoVolumeBannerWhenNotRunning()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Engine.OutputMuted = true;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText != null, "Running et coupée : bandeau");
+                r.Engine.StateValue = EngineState.WaitingForDevice;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText == null, "WaitingForDevice : pas de bandeau malgré la valeur périmée : " + r.Form.BannerText);
+                r.Engine.StateValue = EngineState.Stopped;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText == null, "Stopped : pas de bandeau");
+                r.Engine.StateValue = EngineState.Running;
+                r.Form.Tick40();
+                Check.True(r.Form.BannerText != null, "Running de nouveau : bandeau");
+            }
+        }
+
+        public static void TrayBalloonFiresOncePerTransition()
+        {
+            EngineStats ok = new EngineStats(); ok.OutputVolumeKnown = true; ok.OutputVolume = 1;
+            EngineStats muted = new EngineStats(); muted.OutputVolumeKnown = true; muted.OutputMuted = true; muted.OutputVolume = 0.7;
+            EngineStats zero = new EngineStats(); zero.OutputVolumeKnown = true; zero.OutputVolume = 0;
+            EngineStats unknown = new EngineStats();
+            bool w = false;
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, ok, ref w) == null && !w, "son normal : rien");
+            string t = TrayController.VolumeAlertStep(EngineState.Running, muted, ref w);
+            Check.True(t != null && t.Contains("est coupée") && w, "passage à coupée : une bulle avec le texte du bandeau");
+            for (int i = 0; i < 5; i++)
+                Check.True(TrayController.VolumeAlertStep(EngineState.Running, muted, ref w) == null && w, "toujours coupée : pas de nouvelle bulle (" + i + ")");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, zero, ref w) == null && w, "coupée puis à 0 : même passage, pas de bulle");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, ok, ref w) == null && !w, "son rétabli : rien, état remis à zéro");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, muted, ref w) != null, "nouvelle coupure : nouvelle bulle");
+            Check.True(TrayController.VolumeAlertStep(EngineState.WaitingForDevice, muted, ref w) == null && !w, "hors Running : rien, état remis à zéro");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, muted, ref w) != null, "retour en Running toujours coupée : bulle");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, unknown, ref w) == null && !w, "inconnu : rien");
+            Check.True(TrayController.VolumeAlertStep(EngineState.Running, null, ref w) == null && !w, "mesures absentes : rien");
+            Check.Equal(TrayController.TipText(EngineState.Running, "Envoi vers X", true), "AudioProtheses — Sortie coupée dans Windows", "infobulle de l'icône");
+            Check.Equal(TrayController.TipText(EngineState.Running, "Envoi vers X", false), "AudioProtheses — Envoi vers X", "infobulle normale");
         }
 
         public static void DiagnosticShowsWindowsVolume()
