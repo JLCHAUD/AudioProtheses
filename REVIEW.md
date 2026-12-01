@@ -1,32 +1,54 @@
-# Revue — agent/sortie-coupee — 2026-12-01
-Verdict : À CORRIGER
-verify : vert (`scripts/verify.ps1 -Device` → code de sortie 0, « 136 réussis, 0 échec », dont EngineTests.OutputVolumeBecomesKnown, MainFormTests.MutedOutputShowsBannerThenClears, OutputVolumeWarningText, DiagnosticShowsWindowsVolume)
-
-## Points vérifiés sans défaut
-- Table virtuelle `IAudioEndpointVolume` (src/Interop/CoreAudio.cs:130-151) comparée à `endpointvolume.h` (le commentaire dit `audioendpoints.h`, c'est `endpointvolume.h`) : IID 5CDF2C82-841E-4546-9722-0CF74078229A exact ; 18 méthodes dans l'ordre exact (Register/Unregister, GetChannelCount, SetMasterVolumeLevel, SetMasterVolumeLevelScalar, GetMasterVolumeLevel, GetMasterVolumeLevelScalar, SetChannelVolumeLevel, SetChannelVolumeLevelScalar, GetChannelVolumeLevel, GetChannelVolumeLevelScalar, SetMute, GetMute, GetVolumeStepInfo, VolumeStepUp, VolumeStepDown, QueryHardwareSupport, GetVolumeRange). Nombre de paramètres juste partout ; les `float` par valeur sont bien des `float`, `UINT` en `uint`, tous les pointeurs en `IntPtr`. Sans `PreserveSig`, un HRESULT d'échec lève une COMException, attrapée dans `TryReadEndpointVolume`. `GetMute` : `[MarshalAs(UnmanagedType.Bool)] out bool` = BOOL* 4 octets, correct.
-- Aucune méthode `Set*`, `VolumeStep*` ni `SetMute` n'est appelée dans le dépôt (recherche sur tout le worktree) ; le test Device ne fait que lire.
-- Cycle de vie : `EndpointVolume` est relâché dans `Close` (AudioEngine.cs:1081), qui sert aussi au chemin d'échec d'`Open` (l.796) et à `ProbeOpenRefusedAsLoop`. La garde anti-larsen lève avant l'activation. Lecture et fermeture se font sur le fil audio seulement ; `PublishOutputVolume` ne peut pas lever (tout est dans un try, l'écriture sous verrou ne lève pas).
-- Bandeau : masqué hors Running (RefreshStatus après StateChanged), prioritaire sur les mains libres, LoopPrevented reste au-dessus. Rafraîchi à la réouverture de la fenêtre (OnVisibleChanged → Tick40).
+# Revue — agent/mise-a-jour — 2026-12-01
+Verdict : BLOQUANT
+verify : vert (`powershell -NoProfile -File scripts\verify.ps1` → code de sortie 0 ; « 139 réussis, 0 échec, 11 sauté(s) », dont les 7 UpdateTests)
 
 ## Problèmes (du plus grave au moins grave)
-1. [À CORRIGER] src/Ui/MainForm.cs:552 + src/Ui/TrayController.cs:105-118 — Scénario d'origine : sur le PC pro, l'app démarre réduite (`-Minimized`, icône seule). La sortie est coupée dans Windows. L'état reste Running, donc l'icône ne montre aucune bulle : les bulles ne partent qu'aux changements d'état et une coupure n'en est pas un. Le minuteur de la fenêtre est arrêté quand elle est cachée (`UpdateTimerState`). Jean-Luc n'est donc averti que s'il pense à ouvrir la fenêtre. C'est le cas exact qui a motivé la tâche (« tout semblait fonctionner »). Il faudrait une bulle ou un changement d'icône quand l'avertissement apparaît alors que la fenêtre est cachée, ou alors acter que ce n'est pas couvert. La décision revient à Jean-Luc.
-2. [À CORRIGER] tests/EngineTests.cs:186 + src/Audio/AudioEngine.cs:848 — Le test « volume entre 0 et 1 » ne peut pas échouer sur le contenu lu, parce que `TryReadEndpointVolume` borne déjà la valeur à [0,1]. Si la méthode pointait sur le mauvais emplacement de la table (par exemple `GetMasterVolumeLevel`, qui rend des dB négatifs), la valeur serait bornée à 0 et le test passerait quand même. La vraie coupure n'est pas vérifiée non plus, ce qui est normal puisqu'on ne touche pas au système. En pratique, ce test prouve seulement que l'activation et l'appel ne lèvent pas. Mutations qu'aucun test ne détecte : décaler `GetMasterVolumeLevelScalar` d'un emplacement ; inverser `GetMute` (`muted = !m`) côté moteur, puisque seuls le faux moteur et la fonction pure sont testés ; retirer `Release(s.EndpointVolume)` (fuite non mesurée). Mutations bien détectées : retirer l'appel à `PublishOutputVolume`, retirer la remise à zéro dans `CloseStream`, changer le seuil 0,01 → 0,02, retirer la priorité sur les mains libres (à condition que le bandeau soit testé avec mains libres et coupure à la fois, ce que `MutedOutputShowsBannerThenClears` ne fait pas : le faux moteur a `OutputIsHandsFree = false`, donc une inversion de priorité passe aussi). Je n'ai pas eu le rapport de mutations du fabricant : ce jugement porte sur le code.
-3. [À CORRIGER] tests/MainFormTests.cs:232-252 — Absences de test, en plus du point précédent. La priorité « coupée > mains libres » n'est pas testée (voir 2). L'absence de bandeau hors Running non plus : `FakeEngine` reste Running pendant tout le test. Si on retire `state == EngineState.Running &&` à MainForm.cs:552, le bandeau s'affiche en « En attente des prothèses » avec une valeur périmée, et aucun test ne le voit.
-4. [MINEUR] src/Ui/MainForm.cs:465 — Seuil `volume <= 0.01`. Avec le curseur Windows à 1 %, le scalaire vaut 0.01f, soit 0.0099999998 en double, donc ≤ 0.01. Le bandeau dit alors « est à 0 dans Windows » pendant que le diagnostic affiche « 1 % ». Le texte contredit le diagnostic. Le niveau reste quasi inaudible, donc l'alerte elle-même est justifiée.
-5. [MINEUR] src/Interop/CoreAudio.cs:127 — Le commentaire cite `audioendpoints.h` ; l'interface est déclarée dans `endpointvolume.h`. Sans effet sur le code, mais quiconque revérifie la table ira chercher dans le mauvais en-tête.
+
+1. [BLOQUANT] Mettre-a-jour.ps1:256-258 + Mettre-a-jour.ps1:146-183 (Copy-Version « sans rien supprimer ») + scripts/Import-Sources.ps1:18 —
+   Scénario : une version future renomme ou supprime un `.cs` (ex. `src\Ui\Foo.cs` → `src\Ui\Bar.cs`, même classe ; ou une classe déplacée d'un fichier à l'autre).
+   Le contrôle de compilation porte sur l'archive extraite seule : il passe. La copie ajoute `Bar.cs` et garde l'ancien `Foo.cs` dans `src\`.
+   `Import-Sources` compile `src\**\*.cs` en récursif : au lancement, « le type existe déjà » → l'app ne démarre plus (boîte d'erreur, pas de son dans les prothèses),
+   alors que le script a affiché « Mise à jour terminée ». Aucune mise à jour suivante ne répare (le fichier périmé n'est jamais retiré) ; seule une suppression à la main le fait.
+   Le test `UpdateFromLocalZipCopiesAndKeepsLocalFiles` (tests/UpdateTests.cs:194, « ancien .cs local conservé ») consacre ce comportement au lieu de le détecter.
+   Correction attendue : soit retirer (avec sauvegarde/restauration) les `.cs` de `src\` absents de la nouvelle version, soit compiler à blanc l'ensemble fusionné (`src\` installé + nouveau) avant de fermer l'app ; et un test avec deux fichiers définissant le même type.
+
+2. [À CORRIGER] Mettre-a-jour.ps1:172-180 et :300 — restauration non garantie et sauvegarde détruite.
+   Scénario : la copie échoue (fichier verrouillé par l'antivirus, disque plein) et une restauration `[IO.File]::Copy(sauvegarde → app)` échoue à son tour : l'erreur est avalée (`catch { }`),
+   le message dit « l'ancienne version a été remise en place », puis le `finally` supprime `$travail`, donc `ancien\` — la seule copie des fichiers d'origine. Installation mélangée, sans retour possible.
+   Il faut compter les échecs de restauration, ne pas supprimer `$travail` dans ce cas et afficher son chemin.
+
+3. [À CORRIGER] Mettre-a-jour.ps1:278-282 puis :292 — message « Ton application installée est restée intacte » faux après la copie.
+   Scénario : `Unblock-File` (fichier en lecture seule ou verrouillé, ErrorActionPreference=Stop) ou l'écriture de `version.txt` lève après une copie réussie : la nouvelle version est installée, sans rollback,
+   et l'utilisateur lit « intacte ». Le message doit dépendre de l'étape atteinte (avant copie / copie restaurée / après copie).
+
+4. [À CORRIGER] Mettre-a-jour.ps1:258 — compilation à blanc via `powershell.exe -EncodedCommand`.
+   Sur un PC d'entreprise, `-EncodedCommand` est un marqueur classique d'attaque : Defender for Endpoint / règle ASR « scripts potentiellement obscurcis » ou l'EDR peuvent bloquer l'étape 3 (mise à jour toujours refusée) ou lever une alerte chez le service informatique.
+   Passer par `-File` sur un petit script (ou `-Command` avec arguments) donne le même isolement sans ce signal.
+
+5. [À CORRIGER] Mettre-a-jour.ps1:25 et :134-139 — liste d'exclusion au lieu d'une liste blanche.
+   Tout ce qui apparaîtra à la racine du dépôt est copié dans le dossier de l'app : aujourd'hui `CLAUDE.md`, `etat_projet.md`, `tests\`, `scripts\verify.ps1`, `scripts\New-Task.ps1` ;
+   demain un `.mcp.json`, `AGENTS.md`, `.cursor\`, `.idea\`… (même vecteur de persistance que `.claude\`/`.vscode\`, que le socle demande de traiter comme alerte). Exclusion seulement au premier niveau : un `src\.vscode\` passerait.
+   `Package.ps1` utilise déjà une liste blanche (lanceur, installeur, Mettre-a-jour.*, LISEZMOI.md, scripts\Import-Sources.ps1, src\) : la même liste ici supprime la classe de problème.
+
+6. [À CORRIGER] Mettre-a-jour.ps1:38-45 — fermeture forcée trop large.
+   Le repli `Stop-Process` vise tout `powershell.exe` dont la ligne de commande contient `AudioProtheses.ps1`, quel que soit le dossier : une instance lancée depuis un autre dossier/worktree,
+   ou une console dont la commande mentionne simplement ce nom (ex. `-Command "... AudioProtheses.ps1 ..."`), est tuée sans avertissement. Filtrer sur le chemin complet `Join-Path $DossierApp 'AudioProtheses.ps1'`.
+
+7. [À CORRIGER] tests/UpdateTests.cs — chemins critiques non testés ou tests complaisants.
+   - Aucun test du rollback de `Copy-Version` (cœur de la promesse « restaure en cas d'échec ») : par ex. un fichier de destination verrouillé (`FileShare.None`) pendant l'exécution → vérifier snapshot identique et code ≠ 0.
+   - `UpdateRefusesVersionThatDoesNotCompile` (l.230) et `UpdateRefusesArchiveWithoutLauncher` (l.252) ne vérifient que « code ≠ 0 + app intacte » : ils passent aussi si le script échoue pour une tout autre raison (extraction, paramètre). Vérifier le message attendu.
+   - `RunScript` (l.74-75) : `ReadToEnd()` bloque jusqu'à la fin du processus, donc `WaitForExit(180000)` ne protège de rien ; un script qui attend (ex. invite) bloque verify.ps1 indéfiniment.
+
+8. [SUGGESTION] Install.ps1:31 / src/Ui/StartupShortcut.cs:47-52 — `CreateUpdater` crée le raccourci même si `Mettre-a-jour.bat` est absent (version mail dont l'étape 3 de renommage a été sautée) : raccourci mort sans message. Tester l'existence et prévenir.
+
+9. [SUGGESTION] Mettre-a-jour.ps1:111-121 et :210-215 — API GitHub non authentifiée limitée à 60 requêtes/h par IP : derrière le NAT de l'entreprise, souvent épuisée → `version.txt` = « inconnue », « déjà à jour » ne fonctionne jamais et chaque clic retélécharge/ferme l'app.
+   Le SHA du commit est dans le commentaire du zip produit par GitHub (`ZipArchive` ne l'expose pas, mais `git archive` l'écrit en fin de fichier) ou dans le nom du dossier racine quand on télécharge par SHA : repli possible sans l'API.
+
+10. [SUGGESTION] Mettre-a-jour.ps1:276 — fermeture de la console (croix) ou Ctrl+C pendant la copie : pas de rollback (le `catch` ne tourne pas), app à moitié mise à jour. Fenêtre courte, mais à signaler dans LISEZMOI (« ne ferme pas la fenêtre avant "terminée" »).
 
 ## Non vérifié
-- Comportement réel sur les prothèses Bluetooth (PC pro) : volume absolu AVRCP, coupure côté prothèses, sortie mains libres. Le PC de dev n'a que la Realtek. Cette vérification est prévue dans docs/recette.md.
-- Coupure réelle : non testée, puisque ni l'app ni la revue n'ont le droit de modifier la coupure ou le volume de Windows.
-- Fuite COM sur des heures de reconnexions : par lecture, un Release par activation ; non mesuré (pas d'essai de longue durée).
-- Coût des deux appels COM (RPC vers audiosrv) une fois par seconde sur le fil MMCSS, avant `Pump` : non mesuré, probablement négligeable devant ~30 ms de tampon.
-- App et Install.ps1 non lancés (consigne) ; aperçu PNG du bandeau non regardé.
-
-## Suites
-Tous les points à corriger de la revue sont traités dans le commit `fix: alerter aussi fenêtre cachée et renforcer les tests du volume de sortie`.
-1. Alerte fenêtre cachée : `TrayController` a son propre minuteur (1 s, disposé au `Dispose`) qui lit `GetStats()`. Au passage à « coupée ou à 0 » (Running, volume connu), une seule bulle part avec le texte de `OutputVolumeWarning` ; l'infobulle de l'icône dit « Sortie coupée dans Windows » tant que c'est le cas. Logique de passage : `TrayController.VolumeAlertStep` (pure), testée par `TrayBalloonFiresOncePerTransition`. Mutation « bulle à chaque tick » : détectée.
-2. Tests Device : `EndpointVolumeReadsCoherentValues` lit `IAudioEndpointVolume` en direct (scalaire dans [0,1], dB ≤ 0, cohérence ; `GetMasterVolumeLevel(out float)` ajoutée). Mutation « permutation des deux lecteurs dans la table virtuelle » : détectée. `EnginePublishesWindowsMuteState` compare `OutputMuted` du moteur à `GetMute` lu directement. Mutation `muted = !m` : détectée.
-3. Bandeau : `MutedBannerBeatsHandsFreeBanner` et `NoVolumeBannerWhenNotRunning` (FakeEngine : mains libres et état réglables). Mutations « priorité inversée » et « sans condition Running » : détectées.
-4. Seuil du bandeau « à 0 » : volume < 0,005 (arrondi au pour cent = 0 %), comme le diagnostic, qui arrondit désormais le demi vers le haut. Tests alignés (0,4 % avertit ; 0,5 % et 1 % non).
-5. Commentaire de `CoreAudio.cs` corrigé : `endpointvolume.h`.
-Reste non vérifié : coupure réelle, bulle réelle sur le PC pro (à cocher dans `docs/recette.md`).
+- Téléchargement réel depuis GitHub, proxy d'entreprise avec authentification, inspection TLS : pas d'accès au réseau du PC pro (et consigne de ne pas lancer le script hors `-SourceZip`).
+- Fermeture par le signal `Local\AudioProtheses.Quit` sur une app réelle, repli `Stop-Process`, relance par conhost, et comportement si la console de mise à jour est hébergée par Windows Terminal : non exécutés (consigne de ne pas toucher l'app qui tourne). Lecture du code : `form.Handle` est forcé (App.cs:51), donc `IsHandleCreated` est vrai même réduite ; pas de deuxième instance trouvée à la lecture.
+- Fins de ligne de l'archive GitHub : `.gitattributes` force `eol=crlf` sur `.ps1`/`.bat`, donc le `.bat` devrait être identique et non réécrit ; non confirmé sur une vraie archive GitHub. La ligne unique du `.bat` protège de toute façon.
+- `Start-Process -WorkingDirectory` avec un dossier d'app contenant `[` `]` (Mettre-a-jour.ps1:95) : non testé ; en cas d'échec, l'erreur est attrapée et l'app n'est simplement pas relancée.
+- Réaction réelle de l'EDR/Defender du PC pro à `-EncodedCommand` (point 4) : supposée, non observée.
