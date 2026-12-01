@@ -1,5 +1,8 @@
 ﻿# Produit dist\AudioProtheses-<aaaa-mm-jj>.zip : le lanceur, l'installeur, le mode d'emploi, la compilation commune et src\.
 # Sans tests\, spike\, docs\ ni .git.
+# -PourMail : produit dist\AudioProtheses-<aaaa-mm-jj>-mail.zip, où chaque .ps1 est renommé en .ps1.txt
+# (Gmail et les messageries d'entreprise refusent un .ps1, même dans un zip). Voir LISEZMOI.md, « Version mail ».
+param([switch]$PourMail)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
@@ -14,7 +17,9 @@ try {
 
     $dist = Join-Path $root 'dist'
     New-Item -ItemType Directory -Path $dist -Force | Out-Null
-    $zip = Join-Path $dist ('AudioProtheses-' + (Get-Date -Format 'yyyy-MM-dd') + '.zip')
+    $suffix = ''
+    if ($PourMail) { $suffix = '-mail' }
+    $zip = Join-Path $dist ('AudioProtheses-' + (Get-Date -Format 'yyyy-MM-dd') + $suffix + '.zip')
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
     # Pas de Compress-Archive : sous PowerShell 5.1 il écrit des entrées avec « \ », contraire à la norme ZIP.
     Add-Type -AssemblyName System.IO.Compression
@@ -23,13 +28,18 @@ try {
     try {
         Get-ChildItem -LiteralPath $stage -Recurse -File | Sort-Object FullName | ForEach-Object {
             $entry = $_.FullName.Substring($stage.Length).TrimStart('\', '/').Replace('\', '/')
+            if ($PourMail -and $entry.EndsWith('.ps1', [StringComparison]::OrdinalIgnoreCase)) { $entry += '.txt' }
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $entry, [IO.Compression.CompressionLevel]::Optimal)
         }
     } finally {
         $archive.Dispose()
     }
     Write-Host ('Paquet créé : ' + $zip)
-    Write-Host 'Rappel : après extraction, lancer Install.ps1 (voir LISEZMOI.md).'
+    if ($PourMail) {
+        Write-Host 'Version mail : après extraction, remettre les noms .ps1 puis lancer Install.ps1 (voir LISEZMOI.md, « Version mail »).'
+    } else {
+        Write-Host 'Rappel : après extraction, lancer Install.ps1 (voir LISEZMOI.md).'
+    }
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }

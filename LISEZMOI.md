@@ -4,19 +4,27 @@ AudioProtheses prend le son de ton PC (Teams, vidéos, musique), le règle avec 
 
 ## 1. Installation
 
-1. Copie le fichier `AudioProtheses-aaaa-mm-jj.zip` sur le PC, puis clic droit → **Extraire tout…**. La messagerie bloque les fichiers `.ps1` : c'est pour cela que tout arrive dans un `.zip`, qui passe sans problème.
+1. Copie le fichier `AudioProtheses-aaaa-mm-jj.zip` (ou `…-mail.zip`) sur le PC, puis clic droit → **Extraire tout…**.
 2. Dans le dossier extrait, clique dans la **barre d'adresse** de l'Explorateur, tape `powershell` puis appuie sur Entrée : cela ouvre PowerShell 5.1 directement dans ce dossier.
-3. Débloque les fichiers (Windows les marque « venus d'ailleurs » et refuse de les lancer) :
+3. **Seulement si le zip finit par `-mail`** (version mail, voir plus bas) : remets les vrais noms des scripts.
+
+   ```powershell
+   Get-ChildItem -Recurse -Filter *.ps1.txt | ForEach-Object { Move-Item $_.FullName ($_.FullName -replace '\.txt$','') -Force }
+   ```
+
+4. Débloque les fichiers (Windows les marque « venus d'ailleurs » et refuse de les lancer) :
 
    ```powershell
    Get-ChildItem -Recurse | Unblock-File
    ```
 
-4. Lance l'installation :
+5. Lance l'installation :
 
    ```powershell
    powershell -NoProfile -File .\Install.ps1
    ```
+
+**Version mail.** Gmail et la messagerie de l'entreprise refusent les fichiers `.ps1`, même dans un zip. La version mail (`AudioProtheses-aaaa-mm-jj-mail.zip`) contient donc `AudioProtheses.ps1.txt`, `Install.ps1.txt` et `scripts\Import-Sources.ps1.txt` : l'étape 3 leur rend leur nom. Sans elle, `Install.ps1` est introuvable.
 
 L'installation débloque les fichiers, vérifie que le programme se compile, crée un raccourci **AudioProtheses** sur le Bureau et active le démarrage automatique (l'app se lance seule à l'ouverture de ta session, réduite près de l'horloge). Pour ne pas avoir le démarrage automatique : `powershell -NoProfile -File .\Install.ps1 -SansDemarrageAuto`. À la fin, elle te propose de lancer l'app.
 
@@ -68,19 +76,25 @@ Quand tu reçois un nouveau zip :
 1. Clic droit sur l'icône près de l'horloge → **Quitter**.
 2. Extrais le nouveau zip **par-dessus l'ancien dossier** (clic droit → **Extraire tout…**, même dossier, et accepte de remplacer les fichiers).
 3. Dans ce dossier, clique dans la **barre d'adresse** de l'Explorateur, tape `powershell` puis appuie sur Entrée.
-4. Débloque les fichiers :
+4. **Seulement pour la version mail** (zip en `-mail`) : remets les vrais noms des scripts, en remplaçant les anciens.
+
+   ```powershell
+   Get-ChildItem -Recurse -Filter *.ps1.txt | ForEach-Object { Move-Item $_.FullName ($_.FullName -replace '\.txt$','') -Force }
+   ```
+
+5. Débloque les fichiers :
 
    ```powershell
    Get-ChildItem -Recurse | Unblock-File
    ```
 
-5. Relance l'installation :
+6. Relance l'installation :
 
    ```powershell
    powershell -NoProfile -File .\Install.ps1
    ```
 
-**Ne saute pas l'étape 4.** Les fichiers extraits reprennent la marque « venus d'Internet ». Sans le déblocage, l'app ne démarre plus à l'ouverture de ta session, **sans aucun message** : pas d'icône, pas de fenêtre d'erreur, et pas de son dans tes prothèses.
+**Ne saute pas l'étape 5** (ni l'étape 4 avec la version mail : sinon l'ancienne version des scripts reste en place). Les fichiers extraits reprennent la marque « venus d'Internet ». Sans le déblocage, l'app ne démarre plus à l'ouverture de ta session, **sans aucun message** : pas d'icône, pas de fenêtre d'erreur, et pas de son dans tes prothèses.
 
 Tes réglages et tes préréglages sont dans `%APPDATA%\AudioProtheses` : la mise à jour les conserve.
 
