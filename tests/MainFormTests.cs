@@ -1,0 +1,196 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using AudioProtheses.Audio;
+using AudioProtheses.Settings;
+using AudioProtheses.Ui;
+
+namespace AudioProtheses.Tests
+{
+    public static class MainFormTests
+    {
+        // La fenêtre est créée mais jamais affichée : on appelle ses méthodes publiques, puis Dispose.
+        private sealed class Rig : IDisposable
+        {
+            public readonly string Dir;
+            public readonly FakeEngine Engine = new FakeEngine();
+            public readonly AppSettings Settings = new AppSettings();
+            public readonly PresetStore Presets;
+            public readonly MainForm Form;
+
+            public Rig()
+            {
+                Dir = Path.Combine(Path.GetTempPath(), "AudioProthesesTests_" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(Dir);
+                Presets = new PresetStore(Dir);
+                Form = new MainForm(Engine, Settings, Presets, Dir, Outputs);
+            }
+
+            public void Dispose()
+            {
+                Form.Dispose();
+                try { if (Directory.Exists(Dir)) Directory.Delete(Dir, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        private static List<OutputDevice> Outputs()
+        {
+            List<OutputDevice> l = new List<OutputDevice>();
+            OutputDevice pc = new OutputDevice();
+            pc.Id = "id-pc"; pc.Name = "Haut-parleurs (PC)"; pc.IsDefault = true;
+            OutputDevice aids = new OutputDevice();
+            aids.Id = "id-aids"; aids.Name = "Prothèses (test)";
+            l.Add(pc);
+            l.Add(aids);
+            return l;
+        }
+
+        public static void SelectPresetAppliesChain()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Form.SelectPreset("Graves +");
+                Check.Near(r.Engine.LastSettings.EqGainsDb[7], 8, 1e-9, "bande 7 reçue par le moteur");
+                Check.Equal(r.Form.PresetDisplayName, "Graves +", "nom affiché");
+                Check.True(!r.Settings.PresetModified, "préréglage non modifié");
+            }
+        }
+
+        public static void EditMarksModified()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Form.SetBandGain(17, 3);
+                Check.True(r.Form.PresetDisplayName.EndsWith("(modifié)"), "nom se termine par (modifié) : " + r.Form.PresetDisplayName);
+                Check.Near(r.Engine.LastSettings.EqGainsDb[17], 3, 1e-9, "bande 17 reçue par le moteur");
+            }
+        }
+
+        public static void OctaveEditMovesThreeBands()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Form.SetTenBandView(true);
+                r.Form.SetOctaveGain(5, 6);
+                double[] g = r.Engine.LastSettings.EqGainsDb;
+                Check.Near(g[16], 6, 1e-9, "bande 16");
+                Check.Near(g[17], 6, 1e-9, "bande 17");
+                Check.Near(g[18], 6, 1e-9, "bande 18");
+                Check.Near(g[15], 0, 1e-9, "bande 15");
+                Check.Near(g[19], 0, 1e-9, "bande 19");
+                Check.True(r.Settings.TenBandView, "vue 10 bandes mémorisée");
+            }
+        }
+
+        public static void BypassToggles()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Form.ToggleBypass();
+                Check.True(r.Engine.Bypass, "contourné après le premier appel");
+                r.Form.ToggleBypass();
+                Check.True(!r.Engine.Bypass, "traité après le second appel");
+            }
+        }
+
+        public static void SettingsSavedAfterDebounce()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Form.SetBandGain(0, -3);
+                r.Form.FlushSave();
+                AppSettings back = AppSettings.Load(r.Dir);
+                Check.Near(back.Chain.EqGainsDb[0], -3, 1e-9, "bande 0 relue");
+                Check.True(back.PresetModified, "modifié relu");
+            }
+        }
+
+        public static void SelectOutputForwardsToEngine()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Form.SelectOutput("id-aids");
+                Check.Equal(r.Engine.OutputId, "id-aids", "identifiant reçu par le moteur");
+                Check.Equal(r.Settings.OutputDeviceId, "id-aids", "identifiant mémorisé");
+                Check.Equal(r.Settings.OutputDeviceName, "Prothèses (test)", "nom repris de la liste");
+            }
+        }
+
+        public static void PresetBuiltInCannotBeRenamed()
+        {
+            using (Rig r = new Rig())
+            {
+                Check.True(!r.Form.CanRenameOrDelete, "Renommer et Supprimer grisés sur « Plat »");
+                string err;
+                Check.True(!r.Form.RenameCurrentPreset("Autre", out err), "renommage refusé");
+                Check.True(!string.IsNullOrEmpty(err), "message d'erreur en français");
+                Check.True(!r.Form.DeleteCurrentPreset(out err), "suppression refusée");
+                Check.Equal(r.Form.PresetDisplayName, "Plat", "nom inchangé");
+            }
+        }
+
+        public static void PresetSaveRenameDelete()
+        {
+            using (Rig r = new Rig())
+            {
+                string err;
+                r.Form.SetBandGain(3, 4);
+                Check.True(r.Form.SavePresetAs("Mon réglage", out err), "enregistrement : " + err);
+                Check.Equal(r.Form.PresetDisplayName, "Mon réglage", "nom affiché après enregistrement");
+                Preset p = r.Presets.Find("Mon réglage");
+                Check.True(p != null, "préréglage retrouvé");
+                Check.Near(p.Chain.EqGainsDb[3], 4, 1e-9, "gain enregistré");
+                Check.True(r.Form.CanRenameOrDelete, "Renommer et Supprimer actifs sur un préréglage perso");
+
+                Check.True(r.Form.RenameCurrentPreset("Soirée", out err), "renommage : " + err);
+                Check.Equal(r.Form.PresetDisplayName, "Soirée", "nom affiché après renommage");
+                Check.True(r.Presets.Find("Mon réglage") == null, "ancien nom disparu");
+
+                Check.True(!r.Form.SavePresetAs("Plat", out err), "nom d'un préréglage fourni refusé");
+                Check.True(r.Form.DeleteCurrentPreset(out err), "suppression : " + err);
+                Check.Equal(r.Form.PresetDisplayName, "Plat", "retour sur Plat");
+                Check.True(r.Presets.Find("Soirée") == null, "préréglage supprimé");
+            }
+        }
+
+        public static void HiddenFormStopsTimer()
+        {
+            using (Rig r = new Rig())
+            {
+                Check.True(!r.Form.UiTimerRunning, "minuteur arrêté tant que la fenêtre n'est pas affichée");
+                r.Form.UpdateTimerState(true);
+                Check.True(r.Form.UiTimerRunning, "minuteur lancé à l'affichage");
+                r.Form.UpdateTimerState(false);
+                Check.True(!r.Form.UiTimerRunning, "minuteur arrêté quand la fenêtre est cachée");
+            }
+        }
+
+        public static void SettingsDialogDiagnosticHasVersions()
+        {
+            AppSettings s = new AppSettings();
+            using (SettingsDialog d = new SettingsDialog(s, new FakeEngine(), delegate(bool on) { }))
+            {
+                Check.True(d.DiagnosticText.Contains("Windows"), "version de Windows");
+                Check.True(d.DiagnosticText.Contains(".NET"), "version de .NET");
+                Check.True(d.DiagnosticText.Contains("48000"), "fréquence d'échantillonnage");
+            }
+        }
+
+        public static void SettingsDialogAutoStartAndRestore()
+        {
+            AppSettings s = new AppSettings();
+            bool started = false;
+            using (SettingsDialog d = new SettingsDialog(s, new FakeEngine(), delegate(bool on) { started = on; }))
+            {
+                d.AutoStartBox.Checked = true;
+                Check.True(started, "action de démarrage automatique appelée");
+                Check.True(s.AutoStart, "AutoStart mémorisé");
+                Check.True(d.AutoRestoreBox.Checked, "remise automatique cochée par défaut");
+                d.AutoRestoreBox.Checked = false;
+                Check.True(!s.AutoRestoreDefault, "AutoRestoreDefault mémorisé");
+            }
+        }
+    }
+}

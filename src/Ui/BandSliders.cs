@@ -188,8 +188,10 @@ namespace AudioProtheses.Ui
 
                     if (_labels != null && i % labelStep == 0)
                     {
-                        Rectangle r = new Rectangle((int)Math.Round(i * bw), (int)bottom + 2, (int)Math.Ceiling(bw) * labelStep, BottomArea - 2);
-                        UiUtil.DrawText(g, _labels[i], Theme.Small, Theme.Muted, r, TextFormatFlags.Left);
+                        // Libellé centré sous son curseur.
+                        int rw = (int)Math.Ceiling(bw * labelStep);
+                        Rectangle r = new Rectangle((int)Math.Round(cx - rw / 2f), (int)bottom + 2, rw, BottomArea - 2);
+                        UiUtil.DrawText(g, _labels[i], Theme.Small, Theme.Muted, r, TextFormatFlags.HorizontalCenter);
                     }
                 }
             }
