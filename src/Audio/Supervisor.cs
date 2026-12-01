@@ -3,9 +3,11 @@ using System.Collections.Generic;
 
 namespace AudioProtheses.Audio
 {
-    public enum EngineState { Stopped, Running, WaitingForDevice, LoopPrevented, Error }
+    // Paused : pause manuelle des prothèses ; Idle : veille faute de son (la capture continue dans les deux cas).
+    public enum EngineState { Stopped, Running, WaitingForDevice, LoopPrevented, Error, Paused, Idle }
 
-    public enum SupervisorAction { None, StartOrRestart, WaitForDevice, RestoreDefault, PreventLoop }
+    // HoldPaused : en pause manuelle, on ferme tout et on reste « En pause » sans toucher à Windows.
+    public enum SupervisorAction { None, StartOrRestart, WaitForDevice, RestoreDefault, PreventLoop, HoldPaused }
 
     public sealed class DeviceSnapshot
     {
@@ -45,6 +47,18 @@ namespace AudioProtheses.Audio
             if (!SameId(capturedDeviceId, now.DefaultOutputId)) return SupervisorAction.StartOrRestart;
 
             return SupervisorAction.None;
+        }
+
+        /// <summary>
+        /// En pause manuelle, rien n'est envoyé : ni remise de la sortie par défaut de Windows, ni état « larsen »
+        /// ou « en attente » (et donc ni bulle ni bandeau). La capture continue de suivre la sortie par défaut.
+        /// </summary>
+        public static SupervisorAction WhilePaused(SupervisorAction action, bool paused)
+        {
+            if (!paused) return action;
+            if (action == SupervisorAction.RestoreDefault || action == SupervisorAction.PreventLoop
+                || action == SupervisorAction.WaitForDevice) return SupervisorAction.HoldPaused;
+            return action;
         }
 
         public static string NextRestoreCandidate(string current, DeviceSnapshot now)
