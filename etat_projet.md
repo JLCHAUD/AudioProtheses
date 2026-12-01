@@ -11,9 +11,12 @@
 - [x] Moteur, traitement du son, réglages et préréglages, contrôles et fenêtre principale (tâches 1 à 12), testés par `scripts\verify.ps1`.
 - [x] Tâche 13 : icône près de l'horloge (`TrayController`), instance unique (`SingleInstance`), raccourcis Démarrage et Bureau (`StartupShortcut`), point d'entrée `App.Run`, lanceur `AudioProtheses.ps1`, installeur `Install.ps1`, paquet `scripts\Package.ps1` (zip dans `dist\`), mode d'emploi `LISEZMOI.md`, liste de recette `docs\recette.md`. Tests : `ShellTests.StartupShortcutCreateAndRemove`, `ShellTests.DesktopShortcutHasNoMinimized`, `ShellTests.SingleInstanceIsExclusive`.
 
+- [x] Mise à jour en un double-clic (branche `agent/mise-a-jour`) : `Mettre-a-jour.ps1` + `.bat` télécharge `main` depuis GitHub (TLS 1.2, proxy système), vérifie la compilation avant de fermer l'app, ferme l'app par l'événement `Local\AudioProtheses.Quit` (sinon `Stop-Process`), copie sans supprimer (hors `spike\`, `docs\`, `.claude\`…), défait la copie en cas d'échec, écrit `version.txt`, relance toujours l'app. Raccourci Bureau par `Install.ps1`, `.bat.txt` dans le paquet mail. Tests : `UpdateTests.*`, `ShellTests.UpdaterShortcutPointsToBat`, `ShellTests.SingleInstanceQuitSignalCallsQuit`.
+
 ## Reste à faire
 - [ ] Relecture de fin de branche (`reviewer`, `REVIEW.md`), puis fusion dans `main`.
-- [ ] Recette sur le PC pro : `docs\recette.md` (icône, menu, bulles, fenêtre ramenée au premier plan, vrai appel Teams, Bluetooth, démarrage après redémarrage, veille). Rien de cela n'a pu être constaté sur le PC de dev.
+- [ ] Transition : envoyer à Jean-Luc une dernière version mail (`scripts\Package.ps1 -PourMail`, après fusion et publication sur GitHub) ; elle apporte `Mettre-a-jour.bat` et son raccourci.
+- [ ] Recette sur le PC pro : `docs\recette.md`, dont la mise à jour par GitHub derrière le réseau de l'entreprise (proxy, TLS, `api.github.com` peut-être bloqué), et la fermeture forcée de l'ancienne version (sans canal « quitter ») lors de la première mise à jour (icône, menu, bulles, fenêtre ramenée au premier plan, vrai appel Teams, Bluetooth, démarrage après redémarrage, veille). Rien de cela n'a pu être constaté sur le PC de dev.
 
 ## Points ouverts
 - Captures d'écran de l'app du Store « Equalizer & Surround SoundFx » attendues de Jean-Luc pour la mise en page.

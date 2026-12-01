@@ -10,6 +10,15 @@ Date : ____ · Version du zip : ____ · Prothèses : ____
 - [ ] L'icône ronde apparaît près de l'horloge (sinon sous la flèche « ^ »).
 - [ ] Un second lancement ramène la fenêtre existante au premier plan (pas de deuxième icône).
 
+## Mise à jour par GitHub (réseau de l'entreprise)
+- [ ] Le raccourci « Mettre à jour AudioProtheses » est sur le Bureau après `Install.ps1`.
+- [ ] Double-clic : la fenêtre noire montre les 5 étapes, le téléchargement passe le proxy de l'entreprise, « Mise à jour terminée », pause à la fin. Si « Numéro de version indisponible » s'affiche (api.github.com bloqué), noter le message : ____.
+- [ ] Première mise à jour (ancienne version sans canal « quitter ») : « Fermeture forcée », puis l'app revient seule près de l'horloge ; les réglages sont intacts.
+- [ ] Mise à jour suivante : « Demande de fermeture envoyée… » puis « AudioProtheses est fermée » (sortie propre, pas de fermeture forcée), l'app revient seule, réglages intacts.
+- [ ] Second double-clic juste après : « déjà à jour », l'app n'est pas fermée.
+- [ ] Réseau coupé (Wi-Fi désactivé) : message rouge clair, « Ton application installée est restée intacte », l'app tourne toujours.
+- [ ] Après la mise à jour et un redémarrage du PC : l'app démarre seule (fichiers bien débloqués).
+
 ## Son
 - [ ] Du son (vidéo, musique) arrive dans les prothèses.
 - [ ] Les haut-parleurs du PC sont coupés : aucun son dans la pièce, et pas de larsen.
