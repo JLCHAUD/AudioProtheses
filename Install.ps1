@@ -1,5 +1,6 @@
 ﻿# Installation d'AudioProtheses : débloque les fichiers, vérifie la compilation,
-# crée le raccourci du Bureau et (sauf -SansDemarrageAuto) celui du démarrage automatique.
+# crée les raccourcis du Bureau (l'app, et « Mettre à jour AudioProtheses ») et (sauf -SansDemarrageAuto)
+# celui du démarrage automatique.
 # Aucun droit administrateur : seuls le Bureau et le dossier Démarrage de l'utilisateur sont touchés.
 param(
     [switch]$SansDemarrageAuto,
@@ -27,6 +28,8 @@ try {
     # 3. Raccourcis.
     [AudioProtheses.Ui.StartupShortcut]::CreateDesktop($appDir, $DossierBureau)
     Write-Host ('[3/3] Raccourci créé sur le Bureau : ' + (Join-Path $DossierBureau 'AudioProtheses.lnk'))
+    [AudioProtheses.Ui.StartupShortcut]::CreateUpdater($appDir, $DossierBureau)
+    Write-Host ('      Raccourci de mise à jour : ' + (Join-Path $DossierBureau ([AudioProtheses.Ui.StartupShortcut]::UpdaterFileName)))
     [AudioProtheses.Ui.StartupShortcut]::Set((-not $SansDemarrageAuto), $appDir, $DossierDemarrage)
     if ($SansDemarrageAuto) {
         Write-Host '      Démarrage automatique : désactivé (raccourci retiré s''il existait).'

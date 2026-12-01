@@ -32,6 +32,8 @@ if (-not $Inner) {
 }
 
 # 3. Mode interne : compiler puis exécuter.
+# Les tests qui lancent des scripts (UpdateTests) trouvent le dépôt par cette variable.
+$env:AUDIOPROTHESES_ROOT = $root
 . (Join-Path $PSScriptRoot 'Import-Sources.ps1')
 try {
     Import-Sources -Root $root -Tests
