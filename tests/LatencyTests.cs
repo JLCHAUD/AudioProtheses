@@ -54,6 +54,20 @@ namespace AudioProtheses.Tests
             Check.Equal(b.Drops, 0L, "aucun rejet");
         }
 
+        // Réouverture des prothèses : on repart d'un tampon vide sans fausser le compteur de dérive.
+        public static void ClearDoesNotCountDrops()
+        {
+            LatencyBuffer b = new LatencyBuffer(48000, 2, 25, 50, 12);
+            float[] w = new float[2000 * 2];
+            b.Write(w, w.Length);
+            Check.Equal(b.AvailableFrames, 2000, "rempli");
+            b.Clear();
+            Check.Equal(b.AvailableFrames, 0, "vidé");
+            Check.Equal(b.Drops, 0L, "aucun saut compté");
+            b.Write(w, 960);
+            Check.Equal(b.AvailableFrames, 480, "écriture normale après vidage");
+        }
+
         public static void ReadOnEmptyReturnsZero()
         {
             LatencyBuffer b = new LatencyBuffer(48000, 2, 25, 50, 12);

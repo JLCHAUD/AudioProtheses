@@ -144,6 +144,42 @@ namespace AudioProtheses.Tests
             Check.Near(buf[1440], 0.5, 1e-4, "après 1440 trames");
         }
 
+        // Pause ou veille des prothèses : fondu vers 0 en 30 ms avant de fermer le rendu, puis reprise rampée.
+        public static void FadeOutThenInIsRamped()
+        {
+            ProcessingChain chain = new ProcessingChain(48000, 1);
+            chain.Apply(NoCompressor());
+            float[] warm = Constant(4800, 1, 0.5f);
+            chain.Process(warm, warm.Length);
+
+            chain.FadeOut();
+            float[] buf = Constant(4800, 1, 0.5f);
+            chain.Process(buf, buf.Length);
+            Check.True(buf[0] > 0.49, "début du fondu encore plein " + buf[0]);
+            Check.True(MaxStep(buf, 0, buf.Length) < 0.5 / 1000, "fondu de sortie sans saut : " + MaxStep(buf, 0, buf.Length));
+            Check.True(Math.Abs(buf[1440]) < 1e-6 && Math.Abs(buf[4799]) < 1e-6, "silence après 30 ms");
+
+            float[] still = Constant(480, 1, 0.5f);
+            chain.Process(still, still.Length);
+            Check.True(Math.Abs(still[479]) < 1e-6, "reste à 0 tant qu'on ne demande rien");
+
+            chain.FadeIn();
+            float[] back = Constant(4800, 1, 0.5f);
+            chain.Process(back, back.Length);
+            Check.True(back[0] <= 0.5 / 1440 + 1e-7, "reprise depuis 0 : " + back[0]);
+            Check.True(MaxStep(back, 0, back.Length) < 0.5 / 1000, "reprise sans saut");
+            Check.Near(back[1440], 0.5, 1e-4, "plein niveau après 30 ms");
+
+            // Fondu interrompu : la reprise part du gain courant, sans saut.
+            chain.FadeOut();
+            float[] half = Constant(720, 1, 0.5f);
+            chain.Process(half, half.Length);
+            chain.FadeIn();
+            float[] again = Constant(4800, 1, 0.5f);
+            chain.Process(again, again.Length);
+            Check.True(Math.Abs(again[0] - half[719]) < 0.5 / 1000, "reprise depuis le gain courant : " + half[719] + " → " + again[0]);
+        }
+
         public static void SixChannelsAt44100()
         {
             int channels = 6;

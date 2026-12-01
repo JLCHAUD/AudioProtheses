@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace AudioProtheses.Dsp
 {
@@ -27,7 +28,9 @@ namespace AudioProtheses.Dsp
         private ChainSettings pending = ChainSettings.Default();   // protégé par sync, jamais modifié après dépôt
         private bool dirty = true;                                 // protégé par sync
         private volatile bool bypass;
-        private volatile bool fadeRequested;
+        // Demande de fondu, posée par n'importe quel fil, prise au début du Process suivant (Interlocked seulement).
+        private const int FadeNone = 0, FadeFromSilence = 1, FadeToSilence = 2, FadeToFull = 3;
+        private int fadeRequest;
 
         // fil audio seulement
         private bool settingsApplied;
@@ -98,7 +101,19 @@ namespace AudioProtheses.Dsp
 
         public void FadeInFromSilence()
         {
-            fadeRequested = true;
+            Interlocked.Exchange(ref fadeRequest, FadeFromSilence);
+        }
+
+        /// <summary>Fondu vers le silence en 30 ms (avant de fermer la sortie des prothèses : pas de clic).</summary>
+        public void FadeOut()
+        {
+            Interlocked.Exchange(ref fadeRequest, FadeToSilence);
+        }
+
+        /// <summary>Retour au plein niveau en 30 ms, depuis le gain courant (fondu de sortie interrompu).</summary>
+        public void FadeIn()
+        {
+            Interlocked.Exchange(ref fadeRequest, FadeToFull);
         }
 
         /// <summary>Traite en place sampleCount échantillons entrelacés (trames x canaux).</summary>
@@ -115,10 +130,18 @@ namespace AudioProtheses.Dsp
             }
             if (take != null) ApplySettings(take);
 
-            if (fadeRequested)
+            int req = Interlocked.Exchange(ref fadeRequest, FadeNone);
+            if (req == FadeFromSilence)
             {
-                fadeRequested = false;
                 fade.Jump(0.0);
+                fade.SetTarget(1.0);
+            }
+            else if (req == FadeToSilence)
+            {
+                fade.SetTarget(0.0);
+            }
+            else if (req == FadeToFull)
+            {
                 fade.SetTarget(1.0);
             }
 

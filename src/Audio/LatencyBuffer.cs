@@ -97,6 +97,16 @@ namespace AudioProtheses.Audio
             }
         }
 
+        /// <summary>Vide le tampon sans compter de saut (reprise des prothèses : on repart d'un fondu).</summary>
+        public void Clear()
+        {
+            lock (sync)
+            {
+                readPos = 0;
+                count = 0;
+            }
+        }
+
         // Renvoie le nombre de trames lues ; le reste de dest n'est pas touché (l'appelant complète par du silence).
         public int Read(float[] dest, int maxFrames)
         {
