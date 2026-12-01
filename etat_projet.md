@@ -17,7 +17,7 @@
 - [x] Mise à jour en un double-clic (branche `agent/mise-a-jour`) : `Mettre-a-jour.ps1` + `.bat` télécharge `main` depuis GitHub (TLS 1.2, proxy système), vérifie la compilation avant de fermer l'app, ferme l'app par l'événement `Local\AudioProtheses.Quit` (sinon `Stop-Process` du seul lanceur de ce dossier), copie la liste blanche de `Package.ps1` et aligne `src\` (fichiers en trop dans `sauvegardes-maj\`), défait la copie en cas d'échec (sauvegarde gardée si la remise en place est incomplète), version lue par `info/refs` ou le commentaire du zip (API en secours), écrit `version.txt`, relance toujours l'app. Relecture : BLOQUANT corrigé (`REVIEW.md`). Raccourci Bureau par `Install.ps1`, `.bat.txt` dans le paquet mail. Tests : `UpdateTests.*`, `ShellTests.UpdaterShortcutPointsToBat`, `ShellTests.SingleInstanceQuitSignalCallsQuit`.
 
 ## Reste à faire
-- [ ] Relecture de fin de branche (`reviewer`, `REVIEW.md`), puis fusion dans `main`.
+- [x] Égaliseur adouci, pause/veille des prothèses et mise à jour par GitHub : relus, corrigés, fusionnés dans `main` (2026-12-01), publiés sur https://github.com/JLCHAUD/AudioProtheses.
 - [ ] Recette sur le PC pro : écouter l'égaliseur adouci (bandes larges Q = 2 + correction d'interaction entre bandes) et vérifier les préréglages existants (Plat, Graves +, Voix claire, Teams, préréglages personnels) — `docs\recette.md`, section Son.
 - [ ] Recette sur le PC pro : charge processeur de l'égaliseur adouci. Dès qu'un curseur n'est pas à 0, la correction donne un gain interne (parfois minuscule) à presque toutes les bandes : les 31 filtres tournent pour chaque échantillon et chaque canal. Mesurer dans le Gestionnaire des tâches (processus `powershell` d'AudioProtheses), avec un préréglage actif, surtout si la sortie est en 6 ou 8 canaux. Si c'est trop, piste : mettre à 0 les gains internes inférieurs à ~1e-3 dB.
 - [ ] Recette pause/veille des prothèses (`docs\recette.md`, section dédiée) : vérifier que **les prothèses repassent bien en mode normal** quand l'envoi s'arrête (pause et veille), **mesurer le délai de reprise et le début de son perdu**, et voir si les silences d'un appel Teams déclenchent la veille. Sur le PC de dev, seule la libération/réouverture du client de rendu (Realtek, −100 dB) a été vérifiée, pas le comportement Bluetooth.
@@ -28,4 +28,4 @@
 - Captures d'écran de l'app du Store « Equalizer & Surround SoundFx » attendues de Jean-Luc pour la mise en page.
 - Valeurs des préréglages fournis à affiner avec Jean-Luc.
 
-**REPRENDRE ICI →** livrer le `.zip` (`scripts\Package.ps1`, après fusion) à Jean-Luc pour la recette.
+**REPRENDRE ICI →** recette sur le PC pro après la dernière version mail : première mise à jour par le raccourci « Mettre à jour AudioProtheses », pause/veille des prothèses, égaliseur adouci (`docsecette.md`).
