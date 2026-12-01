@@ -3,15 +3,32 @@ using System;
 namespace AudioProtheses.Dsp
 {
     /// <summary>
-    /// Égaliseur graphique 31 bandes (tiers d'octave), filtres en cloche en cascade.
-    /// SetGains peut être appelé depuis un autre fil que Process.
+    /// Égaliseur graphique 31 bandes (tiers d'octave), filtres en cloche larges en cascade.
+    /// Les curseurs (±15 dB) ne sont pas les gains des filtres : EqCorrection calcule des gains
+    /// internes pour que la réponse réelle à chaque centre vaille le curseur, sans bosses entre
+    /// les centres.
+    /// SetGains (curseurs, calcul de la correction) : jamais sur le fil audio.
+    /// SetInternalGains (gains déjà corrigés, sans allocation) : utilisable sur le fil audio.
+    /// Les deux peuvent être appelés depuis un autre fil que Process.
     /// </summary>
     public sealed class GraphicEq
     {
         public const int BandCount = 31;
-        public const double Q = 4.32;
+        /// <summary>
+        /// Q nominal des bandes. 4,32 (tiers d'octave « pur ») faisait des bosses de plusieurs dB entre
+        /// les centres. 2,0 donne une ondulation &lt; 0,1 dB après correction ; en dessous (1,8),
+        /// une bande seule à ±15 entourée de 0 demande plus de ±30 dB internes.
+        /// </summary>
+        public const double Q = 2.0;
         public const double MinGainDb = -15;
         public const double MaxGainDb = 15;
+        /// <summary>
+        /// Borne des gains internes. Le cas réaliste le plus exigeant, une bande seule à ±15 entourée
+        /// de bandes à 0, demande ≈ ±28 dB (ses voisines tirent en sens inverse). Au-delà, les gains ne
+        /// font que se combattre entre voisines (réglages alternés irréalisables) : la correction se
+        /// régularise plutôt que de les laisser grandir. La sécurité auditive reste assurée par le limiteur.
+        /// </summary>
+        public const double MaxInternalGainDb = 30;
 
         public static readonly double[] Centers = new double[]
         {
@@ -27,8 +44,10 @@ namespace AudioProtheses.Dsp
 
         private readonly double sampleRate;
         private readonly int channels;
+        private readonly EqCorrection correction;
         private readonly object sync = new object();
-        private readonly double[] pending = new double[BandCount];   // protégé par sync
+        private readonly double[] pending = new double[BandCount];   // curseurs, protégé par sync
+        private readonly double[] pendingInternal = new double[BandCount];   // gains internes, protégé par sync
         private bool dirty;                                          // protégé par sync
         private readonly double[] active = new double[BandCount];    // fil audio seulement
         private readonly BiquadCoeffs[] coeffs = new BiquadCoeffs[BandCount];
@@ -41,24 +60,63 @@ namespace AudioProtheses.Dsp
             this.channels = channels;
             state = new double[channels * BandCount * 4];
             for (int i = 0; i < BandCount; i++) coeffs[i] = BiquadCoeffs.Identity();
+            correction = new EqCorrection(sampleRate, Q, MaxInternalGainDb);
         }
 
+        /// <summary>Règle les curseurs (bornés à ±15 dB) et calcule la correction. Pas sur le fil audio.</summary>
         public void SetGains(double[] gainsDb)
         {
+            double[] sliders = new double[BandCount];
+            for (int i = 0; i < BandCount; i++) sliders[i] = Clamp(gainsDb[i]);
+            double[] internalDb = correction.Solve(sliders);
             lock (sync)
             {
-                for (int i = 0; i < BandCount; i++)
-                    pending[i] = Clamp(gainsDb[i]);
+                Array.Copy(sliders, pending, BandCount);
+                Array.Copy(internalDb, pendingInternal, BandCount);
                 dirty = true;
             }
         }
 
+        /// <summary>Gains internes pour ces curseurs (bornés au passage), sans rien appliquer. Pas sur le fil audio.</summary>
+        public double[] ComputeInternalGains(double[] gainsDb)
+        {
+            double[] sliders = new double[BandCount];
+            for (int i = 0; i < BandCount; i++) sliders[i] = Clamp(gainsDb[i]);
+            return correction.Solve(sliders);
+        }
+
+        /// <summary>
+        /// Applique des gains internes déjà corrigés (rampe de ProcessingChain). Sans allocation.
+        /// GetGains garde alors les derniers curseurs passés à SetGains.
+        /// </summary>
+        public void SetInternalGains(double[] internalDb)
+        {
+            lock (sync)
+            {
+                for (int i = 0; i < BandCount; i++)
+                    pendingInternal[i] = ClampInternal(internalDb[i]);
+                dirty = true;
+            }
+        }
+
+        /// <summary>Derniers curseurs passés à SetGains.</summary>
         public double[] GetGains()
         {
             double[] copy = new double[BandCount];
             lock (sync)
             {
                 Array.Copy(pending, copy, BandCount);
+            }
+            return copy;
+        }
+
+        /// <summary>Gains internes en attente ou en service (ceux des filtres).</summary>
+        public double[] GetInternalGains()
+        {
+            double[] copy = new double[BandCount];
+            lock (sync)
+            {
+                Array.Copy(pendingInternal, copy, BandCount);
             }
             return copy;
         }
@@ -70,7 +128,7 @@ namespace AudioProtheses.Dsp
             {
                 if (dirty)
                 {
-                    Array.Copy(pending, active, BandCount);
+                    Array.Copy(pendingInternal, active, BandCount);
                     dirty = false;
                     Recompute();
                 }
@@ -94,15 +152,15 @@ namespace AudioProtheses.Dsp
             }
         }
 
-        /// <summary>Réponse en dB des gains demandés (dernier SetGains), pour la courbe de l'interface.</summary>
+        /// <summary>Réponse réelle en dB des filtres (gains internes en attente), pour la courbe de l'interface.</summary>
         public double ResponseDb(double freq)
         {
-            double[] g = GetGains();
+            double[] g = GetInternalGains();
             double total = 0;
             for (int b = 0; b < BandCount; b++)
             {
                 if (!IsActive(b, g[b])) continue;
-                BiquadCoeffs c = BiquadCoeffs.Peaking(sampleRate, Centers[b], Q, g[b]);
+                BiquadCoeffs c = BiquadCoeffs.PeakingWarped(sampleRate, Centers[b], Q, g[b]);
                 total += c.MagnitudeDb(freq, sampleRate);
             }
             return total;
@@ -130,9 +188,17 @@ namespace AudioProtheses.Dsp
                 }
                 used[b] = nowUsed;
                 coeffs[b] = used[b]
-                    ? BiquadCoeffs.Peaking(sampleRate, Centers[b], Q, active[b])
+                    ? BiquadCoeffs.PeakingWarped(sampleRate, Centers[b], Q, active[b])
                     : BiquadCoeffs.Identity();
             }
+        }
+
+        private static double ClampInternal(double v)
+        {
+            if (double.IsNaN(v) || double.IsInfinity(v)) return 0;
+            if (v < -MaxInternalGainDb) return -MaxInternalGainDb;
+            if (v > MaxInternalGainDb) return MaxInternalGainDb;
+            return v;
         }
 
         private static double Clamp(double v)

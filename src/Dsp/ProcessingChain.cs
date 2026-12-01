@@ -6,6 +6,8 @@ namespace AudioProtheses.Dsp
     /// Chaîne : pré-gain → égaliseur → compresseur → volume → [fondu traité/brut] → gain de reprise → limiteur.
     /// Apply, Bypass et FadeInFromSilence peuvent venir d'un autre fil que Process : ils posent
     /// une demande, prise en compte au début du Process suivant (les rampes ne sont touchées que sur le fil audio).
+    /// La correction de l'égaliseur (curseurs → gains internes) est calculée dans Apply, sur le fil
+    /// appelant ; la rampe porte sur les gains internes.
     /// </summary>
     public sealed class ProcessingChain
     {
@@ -25,6 +27,7 @@ namespace AudioProtheses.Dsp
 
         private readonly object sync = new object();
         private ChainSettings pending = ChainSettings.Default();   // protégé par sync, jamais modifié après dépôt
+        private double[] pendingEq = new double[GraphicEq.BandCount];   // gains internes, idem
         private bool dirty = true;                                 // protégé par sync
         private volatile bool bypass;
         private volatile bool fadeRequested;
@@ -89,9 +92,11 @@ namespace AudioProtheses.Dsp
             c.Clamp();
             // Configure est thread-safe et allouée ici (fil appelant), pas dans Process.
             compressor.Configure(c.Compressor);
+            double[] internalEq = eq.ComputeInternalGains(c.EqGainsDb);
             lock (sync)
             {
                 pending = c;
+                pendingEq = internalEq;
                 dirty = true;
             }
         }
@@ -105,15 +110,17 @@ namespace AudioProtheses.Dsp
         public void Process(float[] buf, int sampleCount)
         {
             ChainSettings take = null;
+            double[] takeEq = null;
             lock (sync)
             {
                 if (dirty)
                 {
                     take = pending;
+                    takeEq = pendingEq;
                     dirty = false;
                 }
             }
-            if (take != null) ApplySettings(take);
+            if (take != null) ApplySettings(take, takeEq);
 
             if (fadeRequested)
             {
@@ -146,18 +153,18 @@ namespace AudioProtheses.Dsp
             for (int i = usable; i < sampleCount; i++) buf[i] = 0f;
         }
 
-        private void ApplySettings(ChainSettings s)
+        private void ApplySettings(ChainSettings s, double[] internalEq)
         {
             if (!settingsApplied)
             {
-                Array.Copy(s.EqGainsDb, currentEq, GraphicEq.BandCount);
-                Array.Copy(s.EqGainsDb, targetEq, GraphicEq.BandCount);
+                Array.Copy(internalEq, currentEq, GraphicEq.BandCount);
+                Array.Copy(internalEq, targetEq, GraphicEq.BandCount);
                 eqRemaining = 0;
-                eq.SetGains(currentEq);
+                eq.SetInternalGains(currentEq);
             }
             else
             {
-                Array.Copy(s.EqGainsDb, targetEq, GraphicEq.BandCount);
+                Array.Copy(internalEq, targetEq, GraphicEq.BandCount);
                 bool differs = false;
                 for (int i = 0; i < GraphicEq.BandCount; i++)
                 {
@@ -181,7 +188,7 @@ namespace AudioProtheses.Dsp
             }
         }
 
-        // Pendant une rampe, les gains de l'égaliseur avancent d'un pas par sous-bloc de 64 trames.
+        // Pendant une rampe, les gains internes de l'égaliseur avancent d'un pas par sous-bloc de 64 trames.
         private void ProcessEq(float[] wet, int n)
         {
             if (eqRemaining <= 0)
@@ -200,7 +207,7 @@ namespace AudioProtheses.Dsp
                         Array.Copy(targetEq, currentEq, GraphicEq.BandCount);
                     else
                         for (int i = 0; i < GraphicEq.BandCount; i++) currentEq[i] += eqStep[i];
-                    eq.SetGains(currentEq);
+                    eq.SetInternalGains(currentEq);
                 }
                 int len = Math.Min(EqSubBlockFrames, frames - f) * ch;
                 if (len == wet.Length)
