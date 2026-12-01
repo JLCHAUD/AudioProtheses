@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using AudioProtheses.Audio;
 
 namespace AudioProtheses.Tests
@@ -12,6 +13,15 @@ namespace AudioProtheses.Tests
             Check.True(!DeviceManager.IsHandsFreeName("Haut-parleurs (Realtek(R) Audio)"), "Realtek n'est pas mains libres");
             Check.True(DeviceManager.IsHandsFreeName("Casque MAINS LIBRES"), "mains libres, casse ignorée");
             Check.True(!DeviceManager.IsHandsFreeName(null), "nom null");
+        }
+
+        public static void OptOutOfDuckingNeverThrows()
+        {
+            Check.True(!DeviceManager.OptOutOfDucking(null), "null");
+            Check.True(!DeviceManager.OptOutOfDucking(new object()), "objet non COM");
+            object released = new AudioProtheses.Interop.MMDeviceEnumeratorCom();
+            Marshal.FinalReleaseComObject(released);
+            Check.True(!DeviceManager.OptOutOfDucking(released), "RCW déjà relâché");
         }
 
         [Device]

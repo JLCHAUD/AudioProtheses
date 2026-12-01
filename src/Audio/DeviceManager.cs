@@ -197,11 +197,13 @@ namespace AudioProtheses.Audio
         // audioClient appartient à l'appelant : il n'est jamais relâché ici.
         public static bool OptOutOfDucking(object audioClient)
         {
-            IAudioClient client = audioClient as IAudioClient;
-            if (client == null) return false;
+            if (audioClient == null) return false;
             object service = null;
             try
             {
+                // Le cast fait un QueryInterface : il peut lever sur un RCW déjà relâché, d'où le try.
+                IAudioClient client = audioClient as IAudioClient;
+                if (client == null) return false;
                 Guid iid = new Guid("F4B1A599-7266-4319-A8C1-E70ACB11E8CD"); // IAudioSessionControl
                 client.GetService(ref iid, out service);
                 IAudioSessionControl2 control2 = (IAudioSessionControl2)service;
