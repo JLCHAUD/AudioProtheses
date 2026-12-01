@@ -1,0 +1,934 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Threading;
+using AudioProtheses.Dsp;
+using AudioProtheses.Interop;
+
+namespace AudioProtheses.Audio
+{
+    /// <summary>
+    /// Moteur audio : capture loopback de la sortie par défaut → chaîne → sortie prothèses.
+    /// Tous les objets COM du flux sont créés, utilisés et relâchés sur le fil audio (MTA) ; le fil UI
+    /// ne lit que des champs protégés par « sync ». Tout ce qui est écrit dans le tampon de rendu sort
+    /// de la chaîne (donc du limiteur) ou est du silence.
+    /// </summary>
+    public sealed class AudioEngine : IEngine, IDisposable
+    {
+        private const int ClsctxAll = 23;
+        private const int StreamFlagsLoopback = 0x00020000;
+        private const int StreamFlagsEventCallback = 0x00040000;
+        private const int StreamFlagsAutoConvertPcm = unchecked((int)0x80000000);
+        private const int StreamFlagsSrcDefaultQuality = 0x08000000;
+        private const uint BufferFlagsSilent = 0x2;
+        private const int DeviceInvalidated = unchecked((int)0x88890004); // AUDCLNT_E_DEVICE_INVALIDATED
+        private const long CaptureBufferHns = 1000000;  // 100 ms
+        private const long RenderBufferHns = 1000000;   // 100 ms
+        private const int TargetMs = 25, CapMs = 50, DropToMs = 12;
+        private const int SpectrumRingFrames = 8192;
+        private const float MutedGain = 1e-5f;          // -100 dB (mode SameDeviceMuted)
+        private const int StopTimeoutMs = 2000;
+        private const int RenderWaitMs = 200;
+        private const int SuperviseEveryMs = 1000;
+        private const int RetryAfterFaultMs = 2000;
+        private const int DiscardPollMs = 10;
+        private const int IdlePollMs = 50;
+
+        private static readonly Guid IidAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
+        private static readonly Guid IidAudioCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
+        private static readonly Guid IidAudioRenderClient = new Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2");
+        private static readonly Guid SubtypeIeeeFloat = new Guid("00000003-0000-0010-8000-00aa00389b71");
+
+        private const string MsgStopped = "Arrêté";
+        private const string MsgLoop = "Les prothèses sont la sortie par défaut : envoi suspendu pour éviter l'écho. Mets les haut-parleurs du PC en sortie par défaut.";
+        private const string MsgRestoring = "Les prothèses étaient la sortie par défaut : remise des haut-parleurs du PC en cours";
+
+        private readonly TestMode mode;
+
+        // Démarrage / arrêt (jamais pris par le fil audio).
+        private readonly object lifecycle = new object();
+        private volatile Thread thread;
+        private volatile ManualResetEvent stopEvent;
+
+        // Partagé avec le fil UI : protégé par sync (verrous courts, jamais d'appel externe dedans
+        // sauf ProcessingChain.Apply/Bypass, qui ne reprennent pas ce verrou).
+        private readonly object sync = new object();
+        private EngineState state = EngineState.Stopped;
+        private string statusMessage = MsgStopped;
+        private string outputId;
+        private bool autoRestore;
+        private string restoreCandidateId;
+        private ChainSettings settings = ChainSettings.Default();
+        private bool bypass;
+        private bool checkRequested;
+        private bool errorLatched;
+        private ProcessingChain currentChain;
+        private SampleRing currentRing;
+        private double inPeakLin, outPeakLin;
+        private long capturedFrames, silenceFills, dropsBase, streamDrops;
+        private int sampleRate, channels;
+        private string formatText = "";
+        private double latencyMs;
+        private bool outputIsHandsFree;
+
+        // Fil audio seulement.
+        private OpenStream stream;
+        private bool restoreFailed;
+        private string lastDefaultId;
+        private float localIn, localOut;
+        private long localCaptured, localSilence;
+        private double localLatencyMs;
+
+        public AudioEngine(TestMode mode)
+        {
+            this.mode = mode;
+        }
+
+        public event EventHandler StateChanged;
+
+        // ---------------------------------------------------------------- pilotage
+
+        public void Start()
+        {
+            lock (lifecycle)
+            {
+                Thread t = thread;
+                if (t != null)
+                {
+                    ManualResetEvent ev = stopEvent;
+                    bool stopping = ev != null && ev.WaitOne(0);
+                    if (t.IsAlive && !stopping) return;            // déjà en marche
+                    if (t == Thread.CurrentThread) return;         // appelé par un abonné pendant l'arrêt
+                    if (t.IsAlive && !t.Join(StopTimeoutMs)) return; // l'ancien fil ne s'arrête pas : on ne double pas
+                    thread = null;
+                    stopEvent = null;
+                }
+
+                lock (sync)
+                {
+                    errorLatched = false;
+                    checkRequested = true;
+                }
+                ManualResetEvent stop = new ManualResetEvent(false);
+                Thread nt = new Thread(Run);
+                nt.IsBackground = true;
+                nt.Priority = ThreadPriority.Highest;
+                nt.SetApartmentState(ApartmentState.MTA);
+                nt.Name = "AudioProtheses audio";
+                stopEvent = stop;
+                thread = nt;
+                nt.Start(stop);
+            }
+        }
+
+        public void Stop()
+        {
+            // Appel depuis un abonné de StateChanged (fil audio) : on signale seulement.
+            if (Thread.CurrentThread == thread)
+            {
+                ManualResetEvent self = stopEvent;
+                if (self != null) self.Set();
+                return;
+            }
+            lock (lifecycle)
+            {
+                Thread t = thread;
+                ManualResetEvent ev = stopEvent;
+                if (t == null) return;
+                if (ev != null) ev.Set();
+                if (t.Join(StopTimeoutMs))
+                {
+                    thread = null;
+                    stopEvent = null;
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            Stop();
+        }
+
+        // ---------------------------------------------------------------- configuration
+
+        public void SetOutputDevice(string id)
+        {
+            lock (sync)
+            {
+                outputId = id;
+                errorLatched = false;
+                checkRequested = true;
+            }
+        }
+
+        public void SetAutoRestore(bool on, string restoreCandidateId)
+        {
+            lock (sync)
+            {
+                autoRestore = on;
+                this.restoreCandidateId = restoreCandidateId;
+            }
+        }
+
+        public void ApplySettings(ChainSettings s)
+        {
+            ChainSettings c = s == null ? ChainSettings.Default() : s.Clone();
+            lock (sync)
+            {
+                settings = c;
+                if (currentChain != null) currentChain.Apply(c);
+            }
+        }
+
+        public bool Bypass
+        {
+            get { lock (sync) { return bypass; } }
+            set
+            {
+                lock (sync)
+                {
+                    bypass = value;
+                    if (currentChain != null) currentChain.Bypass = value;
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- état et mesures
+
+        public EngineState State
+        {
+            get { lock (sync) { return state; } }
+        }
+
+        public string StatusMessage
+        {
+            get { lock (sync) { return statusMessage; } }
+        }
+
+        public string RestoreCandidateId
+        {
+            get { lock (sync) { return restoreCandidateId; } }
+        }
+
+        public EngineStats GetStats()
+        {
+            EngineStats st = new EngineStats();
+            lock (sync)
+            {
+                st.InPeakDb = ToDb(inPeakLin);
+                st.OutPeakDb = ToDb(outPeakLin);
+                inPeakLin = 0;
+                outPeakLin = 0;
+                ProcessingChain c = currentChain;
+                if (c != null)
+                {
+                    st.CompressorReductionDb = c.CompressorReductionDb;
+                    st.LimiterReductionDb = c.LimiterReductionDb;
+                    st.LimiterWorkingHard = c.LimiterWorkingHard;
+                }
+                st.SampleRate = sampleRate;
+                st.Channels = channels;
+                st.Format = formatText;
+                st.CapturedFrames = capturedFrames;
+                st.SilenceFills = silenceFills;
+                st.Drops = dropsBase + streamDrops;
+                st.LatencyMs = latencyMs;
+                st.OutputIsHandsFree = outputIsHandsFree;
+            }
+            return st;
+        }
+
+        public int ReadSpectrumSamples(float[] dest)
+        {
+            if (dest == null) return 0;
+            SampleRing r;
+            lock (sync) { r = currentRing; }
+            return r == null ? 0 : r.ReadLatest(dest);
+        }
+
+        // ---------------------------------------------------------------- format (fonctions pures)
+
+        internal static bool IsFloat32(int formatTag, int bitsPerSample, Guid subFormat)
+        {
+            if (bitsPerSample != 32) return false;
+            if (formatTag == 3) return true; // WAVE_FORMAT_IEEE_FLOAT
+            return formatTag == 0xFFFE && subFormat == SubtypeIeeeFloat; // WAVE_FORMAT_EXTENSIBLE
+        }
+
+        internal static string DescribeFormat(int rate, int channelCount, bool isFloat, int bits)
+        {
+            return string.Format(CultureInfo.InvariantCulture, "{0} Hz, {1} {2}, {3} {4}",
+                rate, channelCount, channelCount > 1 ? "canaux" : "canal", isFloat ? "float" : "entier", bits);
+        }
+
+        private static double ToDb(double lin)
+        {
+            if (lin <= 1e-6 || double.IsNaN(lin)) return -120.0;
+            double db = 20.0 * Math.Log10(lin);
+            return db < -120.0 ? -120.0 : db;
+        }
+
+        // ---------------------------------------------------------------- fil audio
+
+        private sealed class OpenStream
+        {
+            public IMMDeviceEnumerator Enumerator;
+            public IMMDevice CaptureDevice;
+            public IMMDevice RenderDevice;
+            public IAudioClient CaptureClient;
+            public IAudioClient RenderClient;
+            public IAudioCaptureClient Capture;
+            public IAudioRenderClient Render;
+            public AutoResetEvent RenderEvent;
+            public IntPtr Format;
+            public string CaptureId;
+            public string RenderId;
+            public string RenderName;
+            public bool HandsFree;
+            public string FormatText;
+            public int SampleRate;
+            public int Channels;
+            public int RenderBufferFrames;
+            public ProcessingChain Chain;
+            public LatencyBuffer Latency;
+            public SampleRing Ring;
+            public float[] Work;
+            public float[] Out;
+        }
+
+        private sealed class FormatNotSupportedException : Exception
+        {
+            public FormatNotSupportedException(string message) : base(message) { }
+        }
+
+        private sealed class ChainFaultException : Exception
+        {
+            public ChainFaultException(Exception inner) : base(inner.Message, inner) { }
+        }
+
+        private void Run(object arg)
+        {
+            ManualResetEvent stop = (ManualResetEvent)arg;
+            IntPtr mmcss = IntPtr.Zero;
+            bool period = false;
+            stream = null;
+            restoreFailed = false;
+            lastDefaultId = null;
+            ResetLocals();
+            try
+            {
+                DeviceManager.KeepTimerResolution();
+                try { period = Native.timeBeginPeriod(1) == 0; } catch (Exception) { period = false; }
+                try
+                {
+                    int taskIndex = 0;
+                    mmcss = Native.AvSetMmThreadCharacteristics("Pro Audio", ref taskIndex);
+                }
+                catch (Exception)
+                {
+                    mmcss = IntPtr.Zero; // MMCSS indisponible : on continue sans
+                }
+
+                try
+                {
+                    Loop(stop);
+                }
+                catch (Exception ex)
+                {
+                    // Défaut imprévu hors des zones protégées de la boucle : tout est fermé, on attend Stop.
+                    CloseStream();
+                    lock (sync) { errorLatched = true; }
+                    SetState(EngineState.Error, "Erreur du moteur audio : " + Describe(ex));
+                    stop.WaitOne();
+                }
+            }
+            catch (Exception)
+            {
+                // Une exception non attrapée sur un fil d'arrière-plan tuerait l'application.
+            }
+            finally
+            {
+                CloseStream();
+                if (mmcss != IntPtr.Zero)
+                {
+                    try { Native.AvRevertMmThreadCharacteristics(mmcss); } catch (Exception) { }
+                }
+                if (period)
+                {
+                    try { Native.timeEndPeriod(1); } catch (Exception) { }
+                }
+                SetState(EngineState.Stopped, MsgStopped);
+            }
+        }
+
+        private void Loop(ManualResetEvent stop)
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            long nextCheck = 0;
+            long retryAt = 0;
+            while (true)
+            {
+                bool timedOut = false;
+                OpenStream s = stream;
+                if (s != null && s.RenderEvent != null)
+                {
+                    timedOut = !s.RenderEvent.WaitOne(RenderWaitMs);
+                    if (stop.WaitOne(0)) return;
+                }
+                else
+                {
+                    if (stop.WaitOne(s != null ? DiscardPollMs : IdlePollMs)) return;
+                }
+
+                long now = clock.ElapsedMilliseconds;
+                bool requested;
+                lock (sync)
+                {
+                    requested = checkRequested;
+                    checkRequested = false;
+                }
+                if (requested) retryAt = 0;
+
+                if (requested || timedOut || now >= nextCheck)
+                {
+                    nextCheck = now + SuperviseEveryMs;
+                    if (now >= retryAt)
+                    {
+                        try
+                        {
+                            Supervise();
+                        }
+                        catch (Exception ex)
+                        {
+                            if (HandleFault(ex)) retryAt = clock.ElapsedMilliseconds + RetryAfterFaultMs;
+                        }
+                    }
+                }
+
+                s = stream;
+                if (s != null)
+                {
+                    try
+                    {
+                        Pump(s);
+                    }
+                    catch (Exception ex)
+                    {
+                        if (HandleFault(ex)) retryAt = clock.ElapsedMilliseconds + RetryAfterFaultMs;
+                    }
+                }
+                PublishLocals();
+            }
+        }
+
+        private static bool SameId(string a, string b)
+        {
+            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void Supervise()
+        {
+            string defaultId = DeviceManager.GetDefaultOutputId();
+            if (!SameId(defaultId, lastDefaultId))
+            {
+                restoreFailed = false;
+                lastDefaultId = defaultId;
+            }
+
+            string wantedOut;
+            bool auto;
+            string candidate;
+            bool latched;
+            lock (sync)
+            {
+                wantedOut = outputId;
+                auto = autoRestore;
+                candidate = restoreCandidateId;
+                latched = errorLatched;
+            }
+            if (latched) return;
+
+            string captured = stream != null ? stream.CaptureId : null;
+            SupervisorAction action;
+            string renderTarget;
+            bool outputPresent = true;
+
+            if (mode == TestMode.None)
+            {
+                DeviceSnapshot snap = new DeviceSnapshot();
+                snap.DefaultOutputId = defaultId;
+                snap.OutputId = wantedOut;
+                snap.OutputPresent = DeviceManager.IsActive(wantedOut);
+                outputPresent = snap.OutputPresent;
+
+                string next = Supervisor.NextRestoreCandidate(candidate, snap);
+                lock (sync)
+                {
+                    // Si l'interface a changé le candidat entre-temps, sa valeur l'emporte.
+                    if (string.Equals(restoreCandidateId, candidate, StringComparison.Ordinal))
+                        restoreCandidateId = next;
+                    candidate = restoreCandidateId;
+                }
+
+                action = Supervisor.Decide(snap, captured, auto, candidate, restoreFailed);
+                renderTarget = wantedOut;
+            }
+            else
+            {
+                // Modes de test : seules comptent l'absence et le changement de la sortie par défaut.
+                if (string.IsNullOrEmpty(defaultId)) action = SupervisorAction.WaitForDevice;
+                else if (!SameId(captured, defaultId)) action = SupervisorAction.StartOrRestart;
+                else action = SupervisorAction.None;
+                renderTarget = mode == TestMode.SameDeviceMuted ? defaultId : null;
+            }
+
+            switch (action)
+            {
+                case SupervisorAction.None:
+                    if (stream != null && mode == TestMode.None && !SameId(stream.RenderId, wantedOut))
+                        Reopen(renderTarget); // l'utilisateur a choisi une autre sortie
+                    break;
+
+                case SupervisorAction.StartOrRestart:
+                    Reopen(renderTarget);
+                    break;
+
+                case SupervisorAction.RestoreDefault:
+                    CloseStream(); // pause immédiate : on capterait les prothèses
+                    string error;
+                    if (DeviceManager.TrySetDefaultOutput(candidate, out error))
+                    {
+                        SetState(EngineState.LoopPrevented, MsgRestoring);
+                    }
+                    else
+                    {
+                        restoreFailed = true;
+                        SetState(EngineState.LoopPrevented, MsgLoop);
+                    }
+                    break;
+
+                case SupervisorAction.PreventLoop:
+                    CloseStream();
+                    SetState(EngineState.LoopPrevented, MsgLoop);
+                    break;
+
+                case SupervisorAction.WaitForDevice:
+                    CloseStream();
+                    string msg;
+                    if (mode == TestMode.None && string.IsNullOrEmpty(wantedOut))
+                        msg = "Aucune sortie choisie pour les prothèses";
+                    else if (mode == TestMode.None && !outputPresent)
+                        msg = "Prothèses absentes : en attente";
+                    else
+                        msg = "Aucune sortie audio par défaut : en attente";
+                    SetState(EngineState.WaitingForDevice, msg);
+                    break;
+            }
+        }
+
+        private void Reopen(string renderId)
+        {
+            CloseStream();
+            OpenStream s = Open(renderId);
+
+            lock (sync)
+            {
+                s.Chain.Apply(settings);
+                s.Chain.Bypass = bypass;
+                currentChain = s.Chain;
+                currentRing = s.Ring;
+                sampleRate = s.SampleRate;
+                channels = s.Channels;
+                formatText = s.FormatText;
+                outputIsHandsFree = s.HandsFree;
+                streamDrops = 0;
+            }
+            s.Chain.FadeInFromSilence();
+            stream = s;
+
+            string msg;
+            if (mode == TestMode.DiscardOutput) msg = "Mode test : son capté, rien n'est envoyé";
+            else if (mode == TestMode.SameDeviceMuted) msg = "Mode test : envoi à -100 dB vers la sortie par défaut";
+            else msg = "Envoi vers " + s.RenderName;
+            SetState(EngineState.Running, msg);
+        }
+
+        private OpenStream Open(string renderId)
+        {
+            OpenStream s = new OpenStream();
+            try
+            {
+                s.Enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                s.Enumerator.GetDefaultAudioEndpoint(0, 0, out s.CaptureDevice); // eRender, eConsole
+                s.CaptureDevice.GetId(out s.CaptureId);
+                s.CaptureClient = ActivateClient(s.CaptureDevice);
+
+                s.CaptureClient.GetMixFormat(out s.Format);
+                int tag = (ushort)Marshal.ReadInt16(s.Format, 0);
+                int ch = (ushort)Marshal.ReadInt16(s.Format, 2);
+                int rate = Marshal.ReadInt32(s.Format, 4);
+                int bits = (ushort)Marshal.ReadInt16(s.Format, 14);
+                Guid sub = Guid.Empty;
+                if (tag == 0xFFFE && (ushort)Marshal.ReadInt16(s.Format, 16) >= 22)
+                {
+                    byte[] g = new byte[16];
+                    Marshal.Copy(IntPtr.Add(s.Format, 24), g, 0, 16);
+                    sub = new Guid(g);
+                }
+                bool isFloat = tag == 3 || (tag == 0xFFFE && sub == SubtypeIeeeFloat);
+                s.FormatText = DescribeFormat(rate, ch, isFloat, bits);
+                if (!IsFloat32(tag, bits, sub) || ch <= 0 || rate <= 0)
+                    throw new FormatNotSupportedException("Format audio non pris en charge : " + s.FormatText);
+                s.SampleRate = rate;
+                s.Channels = ch;
+
+                s.CaptureClient.Initialize(0, StreamFlagsLoopback, CaptureBufferHns, 0, s.Format, IntPtr.Zero);
+                uint captureFrames;
+                s.CaptureClient.GetBufferSize(out captureFrames);
+                s.Capture = GetService(s.CaptureClient, IidAudioCaptureClient) as IAudioCaptureClient;
+                if (s.Capture == null) throw new InvalidCastException("IAudioCaptureClient indisponible");
+
+                s.Latency = new LatencyBuffer(rate, ch, TargetMs, CapMs, DropToMs);
+                s.Ring = new SampleRing(SpectrumRingFrames);
+                s.Chain = new ProcessingChain(rate, ch);
+                s.Work = new float[Math.Max((int)captureFrames, 480) * ch];
+
+                if (mode != TestMode.DiscardOutput)
+                {
+                    string rid = mode == TestMode.SameDeviceMuted ? s.CaptureId : renderId;
+                    s.Enumerator.GetDevice(rid, out s.RenderDevice);
+                    s.RenderDevice.GetId(out s.RenderId);
+                    s.RenderClient = ActivateClient(s.RenderDevice);
+                    s.RenderClient.Initialize(0,
+                        StreamFlagsEventCallback | StreamFlagsAutoConvertPcm | StreamFlagsSrcDefaultQuality,
+                        RenderBufferHns, 0, s.Format, IntPtr.Zero);
+                    s.RenderEvent = new AutoResetEvent(false);
+                    s.RenderClient.SetEventHandle(s.RenderEvent.SafeWaitHandle.DangerousGetHandle());
+                    uint renderFrames;
+                    s.RenderClient.GetBufferSize(out renderFrames);
+                    s.RenderBufferFrames = (int)renderFrames;
+                    s.Render = GetService(s.RenderClient, IidAudioRenderClient) as IAudioRenderClient;
+                    if (s.Render == null) throw new InvalidCastException("IAudioRenderClient indisponible");
+                    DeviceManager.OptOutOfDucking(s.RenderClient);
+
+                    if (mode == TestMode.None)
+                    {
+                        s.RenderName = NameOfOutput(s.RenderId);
+                        s.HandsFree = DeviceManager.IsHandsFreeName(s.RenderName);
+                    }
+
+                    // Pré-remplissage : 25 ms de silence avant Start.
+                    int pre = Math.Min(s.Latency.TargetFrames, s.RenderBufferFrames);
+                    if (pre > 0)
+                    {
+                        IntPtr p;
+                        s.Render.GetBuffer((uint)pre, out p);
+                        s.Render.ReleaseBuffer((uint)pre, BufferFlagsSilent);
+                    }
+                }
+                s.Out = new float[Math.Max(s.RenderBufferFrames, 2 * s.Latency.TargetFrames) * ch];
+
+                s.CaptureClient.Start();
+                if (s.RenderClient != null) s.RenderClient.Start();
+                return s;
+            }
+            catch (Exception)
+            {
+                Close(s);
+                throw;
+            }
+        }
+
+        private static IAudioClient ActivateClient(IMMDevice device)
+        {
+            Guid iid = IidAudioClient;
+            object o = null;
+            device.Activate(ref iid, ClsctxAll, IntPtr.Zero, out o);
+            IAudioClient client = o as IAudioClient;
+            if (client == null)
+            {
+                Release(o);
+                throw new InvalidCastException("IAudioClient indisponible");
+            }
+            return client;
+        }
+
+        private static object GetService(IAudioClient client, Guid iidValue)
+        {
+            Guid iid = iidValue;
+            object o;
+            client.GetService(ref iid, out o);
+            return o;
+        }
+
+        private static string NameOfOutput(string id)
+        {
+            List<OutputDevice> outs = DeviceManager.ListOutputs();
+            foreach (OutputDevice d in outs)
+            {
+                if (SameId(d.Id, id) && !string.IsNullOrEmpty(d.Name)) return d.Name;
+            }
+            return id;
+        }
+
+        private void Pump(OpenStream s)
+        {
+            int ch = s.Channels;
+            int workFrames = s.Work.Length / ch;
+
+            // 1. Vider la capture : chaîne → spectre → tampon de latence.
+            uint packet;
+            s.Capture.GetNextPacketSize(out packet);
+            while (packet > 0)
+            {
+                IntPtr data;
+                uint frames;
+                uint flags;
+                ulong devicePosition;
+                ulong qpcPosition;
+                s.Capture.GetBuffer(out data, out frames, out flags, out devicePosition, out qpcPosition);
+                bool silent = (flags & BufferFlagsSilent) != 0;
+                int total = (int)frames;
+                Exception fault = null;
+                int done = 0;
+                while (done < total)
+                {
+                    int n = Math.Min(total - done, workFrames);
+                    int count = n * ch;
+                    if (silent) Array.Clear(s.Work, 0, count);
+                    else Marshal.Copy(IntPtr.Add(data, done * ch * 4), s.Work, 0, count);
+
+                    float pk = Peak(s.Work, count);
+                    if (pk > localIn) localIn = pk;
+
+                    try
+                    {
+                        s.Chain.Process(s.Work, count);
+                    }
+                    catch (Exception ex)
+                    {
+                        fault = ex; // ce morceau n'ira nulle part
+                        break;
+                    }
+                    s.Ring.WriteInterleaved(s.Work, count, ch);
+                    s.Latency.Write(s.Work, count);
+                    done += n;
+                }
+                s.Capture.ReleaseBuffer(frames);
+                localCaptured += total;
+                if (fault != null) throw new ChainFaultException(fault);
+                s.Capture.GetNextPacketSize(out packet);
+            }
+
+            // 2. Remplir la sortie.
+            if (s.Render != null)
+            {
+                uint padding;
+                s.RenderClient.GetCurrentPadding(out padding);
+                int pad = (int)padding;
+                int target = s.Latency.TargetFrames;
+                int room = Math.Min(s.RenderBufferFrames - pad, 2 * target - pad);
+                int avail = s.Latency.AvailableFrames;
+                int written = 0;
+                if (room > 0 && avail > 0)
+                {
+                    int want = Math.Min(Math.Min(room, avail), s.Out.Length / ch);
+                    int got = s.Latency.Read(s.Out, want);
+                    if (got > 0)
+                    {
+                        int count = got * ch;
+                        if (mode == TestMode.SameDeviceMuted)
+                        {
+                            for (int i = 0; i < count; i++) s.Out[i] *= MutedGain;
+                        }
+                        float pk = Peak(s.Out, count);
+                        if (pk > localOut) localOut = pk;
+                        IntPtr p;
+                        s.Render.GetBuffer((uint)got, out p);
+                        Marshal.Copy(s.Out, 0, p, count);
+                        s.Render.ReleaseBuffer((uint)got, 0);
+                        written = got;
+                    }
+                }
+                else if (room > 0 && avail == 0 && pad < target / 4)
+                {
+                    // Windows n'envoie rien quand tout est silencieux : on comble par du silence.
+                    int fill = Math.Min(room, target - pad);
+                    if (fill > 0)
+                    {
+                        IntPtr p;
+                        s.Render.GetBuffer((uint)fill, out p);
+                        s.Render.ReleaseBuffer((uint)fill, BufferFlagsSilent);
+                        written = fill;
+                        localSilence++;
+                    }
+                }
+                localLatencyMs = (s.Latency.AvailableFrames + pad + written) * 1000.0 / s.SampleRate;
+            }
+            else
+            {
+                // DiscardOutput : on lit et on jette pour garder le tampon borné.
+                int got;
+                while ((got = s.Latency.Read(s.Out, s.Out.Length / ch)) > 0)
+                {
+                    float pk = Peak(s.Out, got * ch);
+                    if (pk > localOut) localOut = pk;
+                }
+                localLatencyMs = 0;
+            }
+        }
+
+        private static float Peak(float[] buf, int count)
+        {
+            float pk = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                float a = Math.Abs(buf[i]);
+                if (a > pk) pk = a;
+            }
+            return pk;
+        }
+
+        private void ResetLocals()
+        {
+            localIn = 0f;
+            localOut = 0f;
+            localCaptured = 0;
+            localSilence = 0;
+            localLatencyMs = 0;
+        }
+
+        private void PublishLocals()
+        {
+            OpenStream s = stream;
+            long drops = s != null ? s.Latency.Drops : 0;
+            lock (sync)
+            {
+                if (localIn > inPeakLin) inPeakLin = localIn;
+                if (localOut > outPeakLin) outPeakLin = localOut;
+                capturedFrames += localCaptured;
+                silenceFills += localSilence;
+                latencyMs = s != null ? localLatencyMs : 0;
+                if (s != null) streamDrops = drops;
+            }
+            ResetLocals();
+        }
+
+        // Renvoie vrai si l'on doit réessayer dans 2 s (périphérique perdu), faux si le moteur reste en erreur.
+        private bool HandleFault(Exception ex)
+        {
+            CloseStream();
+            if (ex is FormatNotSupportedException)
+            {
+                LatchError(ex.Message);
+                return false;
+            }
+            if (ex is ChainFaultException)
+            {
+                LatchError("Erreur dans le traitement du son, envoi coupé : " + Describe(ex.InnerException));
+                return false;
+            }
+            if (ex is COMException || ex.HResult == DeviceInvalidated)
+            {
+                string what = mode == TestMode.None ? "Prothèses ou sortie audio indisponibles" : "Sortie audio indisponible";
+                SetState(EngineState.WaitingForDevice, what + " : nouvelle tentative dans 2 s");
+                return true;
+            }
+            LatchError("Erreur du moteur audio : " + Describe(ex));
+            return false;
+        }
+
+        private void LatchError(string message)
+        {
+            lock (sync) { errorLatched = true; }
+            SetState(EngineState.Error, message);
+        }
+
+        private static string Describe(Exception ex)
+        {
+            if (ex == null) return "inconnue";
+            return string.Format(CultureInfo.InvariantCulture, "{0} (0x{1:X8})", ex.Message, ex.HResult);
+        }
+
+        private void CloseStream()
+        {
+            OpenStream s = stream;
+            stream = null;
+            if (s == null) return;
+            lock (sync)
+            {
+                if (currentChain == s.Chain) currentChain = null;
+                if (currentRing == s.Ring) currentRing = null;
+                if (s.Latency != null) dropsBase += s.Latency.Drops;
+                streamDrops = 0;
+                latencyMs = 0;
+            }
+            Close(s);
+        }
+
+        private static void Close(OpenStream s)
+        {
+            if (s.CaptureClient != null)
+            {
+                try { s.CaptureClient.Stop(); } catch (Exception) { }
+            }
+            if (s.RenderClient != null)
+            {
+                try { s.RenderClient.Stop(); } catch (Exception) { }
+            }
+            Release(s.Render); s.Render = null;
+            Release(s.Capture); s.Capture = null;
+            Release(s.RenderClient); s.RenderClient = null;
+            Release(s.CaptureClient); s.CaptureClient = null;
+            Release(s.RenderDevice); s.RenderDevice = null;
+            Release(s.CaptureDevice); s.CaptureDevice = null;
+            Release(s.Enumerator); s.Enumerator = null;
+            if (s.Format != IntPtr.Zero)
+            {
+                Marshal.FreeCoTaskMem(s.Format);
+                s.Format = IntPtr.Zero;
+            }
+            // L'événement est fermé après le client de rendu, qui le signalait.
+            if (s.RenderEvent != null)
+            {
+                try { s.RenderEvent.Close(); } catch (Exception) { }
+                s.RenderEvent = null;
+            }
+        }
+
+        private static void Release(object com)
+        {
+            if (com != null && Marshal.IsComObject(com))
+            {
+                try { Marshal.ReleaseComObject(com); } catch (Exception) { }
+            }
+        }
+
+        private void SetState(EngineState newState, string message)
+        {
+            bool changed;
+            lock (sync)
+            {
+                changed = state != newState;
+                state = newState;
+                statusMessage = message;
+            }
+            if (!changed) return;
+            EventHandler handler = StateChanged;
+            if (handler == null) return;
+            foreach (Delegate d in handler.GetInvocationList())
+            {
+                try
+                {
+                    ((EventHandler)d)(this, EventArgs.Empty);
+                }
+                catch (Exception)
+                {
+                    // Un abonné défaillant ne doit pas arrêter le fil audio.
+                }
+            }
+        }
+    }
+}
