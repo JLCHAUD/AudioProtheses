@@ -54,13 +54,37 @@ AudioProtheses capte le son du PC, le règle, puis l'envoie lui-même aux proth�
 | **Vert** — le son passe | Tout va bien. | Rien. |
 | **Orange — En attente des prothèses** | Les prothèses sont éteintes, hors de portée, ou aucune sortie n'est choisie. | Allume-les, rapproche-les du PC ; au premier lancement, choisis-les dans la liste de sortie. L'app reprend toute seule dès qu'elles sont là. |
 | **Orange — Larsen évité** | Windows a choisi les prothèses comme sortie par défaut : envoyer le son reviendrait sur lui-même (écho). L'envoi est suspendu pour ta sécurité. | Remets les haut-parleurs du PC en sortie par défaut (Paramètres de Windows → Système → Son). Ou coche « Remettre automatiquement… » dans ⚙ : l'app le fait seule. |
-| **Rouge — Erreur** | Le message dit pourquoi (par exemple les prothèses refusent le format du son). | Lis le message. Débranche et reconnecte les prothèses, puis choisis-les de nouveau dans la liste. Si ça persiste : ⚙ → Diagnostic → Copier, et envoie-le moi. |
+| **Orange — Les prothèses refusent le format audio** | Les prothèses n'acceptent pas le format du son envoyé. Le message précise ce format (« Les prothèses refusent le format audio (…) : nouvel essai dans 2 s ») ; l'app réessaie seule toutes les 2 secondes. | Note le format indiqué. Débranche et reconnecte les prothèses, puis choisis-les de nouveau dans la liste. Si le message reste : ⚙ → Diagnostic → Copier, et envoie-le moi. |
+| **Rouge — Erreur** | Le message dit pourquoi (par exemple le son du PC est dans un format que l'app ne prend pas en charge, ou une erreur dans le traitement du son). L'app ne réessaie pas seule. | Lis le message. Choisis de nouveau tes prothèses dans la liste de sortie, ou quitte et relance l'app. Si ça persiste : ⚙ → Diagnostic → Copier, et envoie-le moi. |
 | **Bandeau « mains libres »** | La sortie choisie est la version téléphone des prothèses : son de mauvaise qualité. | Dans Teams, choisis le micro du PC. Dans AudioProtheses, prends l'autre sortie des prothèses (stéréo). |
 | **Son qui craque** | Le Bluetooth manque de réserve. | Rapproche les prothèses, éloigne d'autres appareils Bluetooth ; note-le pour la recette. |
 
 Si l'app ne démarre pas du tout, une fenêtre d'erreur s'affiche et le détail est écrit dans `%APPDATA%\AudioProtheses\erreur.log`.
 
-## 5. Désinstaller
+## 5. Mettre à jour
+
+Quand tu reçois un nouveau zip :
+
+1. Clic droit sur l'icône près de l'horloge → **Quitter**.
+2. Extrais le nouveau zip **par-dessus l'ancien dossier** (clic droit → **Extraire tout…**, même dossier, et accepte de remplacer les fichiers).
+3. Dans ce dossier, clique dans la **barre d'adresse** de l'Explorateur, tape `powershell` puis appuie sur Entrée.
+4. Débloque les fichiers :
+
+   ```powershell
+   Get-ChildItem -Recurse | Unblock-File
+   ```
+
+5. Relance l'installation :
+
+   ```powershell
+   powershell -NoProfile -File .\Install.ps1
+   ```
+
+**Ne saute pas l'étape 4.** Les fichiers extraits reprennent la marque « venus d'Internet ». Sans le déblocage, l'app ne démarre plus à l'ouverture de ta session, **sans aucun message** : pas d'icône, pas de fenêtre d'erreur, et pas de son dans tes prothèses.
+
+Tes réglages et tes préréglages sont dans `%APPDATA%\AudioProtheses` : la mise à jour les conserve.
+
+## 6. Désinstaller
 
 - Ouvre la fenêtre, clique sur ⚙ et **décoche** « Lancer à l'ouverture de session ».
 - Clic droit sur l'icône près de l'horloge → **Quitter**.
