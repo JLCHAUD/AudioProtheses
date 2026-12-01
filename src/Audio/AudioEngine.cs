@@ -24,6 +24,7 @@ namespace AudioProtheses.Audio
         private const int StreamFlagsSrcDefaultQuality = 0x08000000;
         private const uint BufferFlagsSilent = 0x2;
         private const int DeviceInvalidated = unchecked((int)0x88890004); // AUDCLNT_E_DEVICE_INVALIDATED
+        internal const int UnsupportedFormat = unchecked((int)0x88890008); // AUDCLNT_E_UNSUPPORTED_FORMAT
         private const long CaptureBufferHns = 1000000;  // 100 ms
         private const long RenderBufferHns = 1000000;   // 100 ms
         private const int TargetMs = 25, CapMs = 50, DropToMs = 12;
@@ -67,6 +68,7 @@ namespace AudioProtheses.Audio
         private ProcessingChain currentChain;
         private SampleRing currentRing;
         private double inPeakLin, outPeakLin;
+        private double lifetimeInPeakLin, lifetimeOutPeakLin; // diagnostic et tests : jamais remis à zéro, sans plancher
         private long capturedFrames, silenceFills, dropsBase, streamDrops;
         private int sampleRate, channels;
         private string formatText = "";
@@ -240,6 +242,16 @@ namespace AudioProtheses.Audio
             return st;
         }
 
+        /// <summary>Crêtes linéaires maximales depuis la construction (entrée captée, sortie envoyée), sans plancher.</summary>
+        internal void GetLifetimePeaks(out double inLinear, out double outLinear)
+        {
+            lock (sync)
+            {
+                inLinear = lifetimeInPeakLin;
+                outLinear = lifetimeOutPeakLin;
+            }
+        }
+
         public int ReadSpectrumSamples(float[] dest)
         {
             if (dest == null) return 0;
@@ -298,14 +310,123 @@ namespace AudioProtheses.Audio
             public float[] Out;
         }
 
-        private sealed class FormatNotSupportedException : Exception
+        internal sealed class FormatNotSupportedException : Exception
         {
             public FormatNotSupportedException(string message) : base(message) { }
         }
 
-        private sealed class ChainFaultException : Exception
+        internal sealed class ChainFaultException : Exception
         {
             public ChainFaultException(Exception inner) : base(inner.Message, inner) { }
+        }
+
+        // La capture et le rendu désignent le même périphérique : on capterait ce qu'on envoie.
+        internal sealed class LoopRiskException : Exception
+        {
+            public LoopRiskException() : base(MsgLoop) { }
+        }
+
+        // AUDCLNT_E_UNSUPPORTED_FORMAT à l'Initialize du rendu.
+        internal sealed class RenderFormatRefusedException : Exception
+        {
+            public RenderFormatRefusedException(string formatText) : base(formatText) { FormatText = formatText; }
+            public string FormatText { get; private set; }
+        }
+
+        internal sealed class FaultDecision
+        {
+            public EngineState State;
+            public string Message;
+            public bool Retry;   // réessayer dans 2 s
+            public bool Latch;   // ne plus rien rouvrir avant Start ou SetOutputDevice
+        }
+
+        /// <summary>Choisit l'état, le message et la suite à donner après une exception (fonction pure).</summary>
+        internal static FaultDecision ClassifyFault(Exception ex, TestMode mode)
+        {
+            FaultDecision d = new FaultDecision();
+            bool aids = mode == TestMode.None;
+            if (ex is LoopRiskException)
+            {
+                d.State = EngineState.LoopPrevented;
+                d.Message = MsgLoop;
+            }
+            else if (ex is FormatNotSupportedException)
+            {
+                d.State = EngineState.Error;
+                d.Message = ex.Message;
+                d.Latch = true;
+            }
+            else if (ex is RenderFormatRefusedException)
+            {
+                d.State = EngineState.WaitingForDevice;
+                d.Message = (aids ? "Les prothèses refusent" : "La sortie audio refuse") + " le format audio ("
+                    + ((RenderFormatRefusedException)ex).FormatText + ") : nouvel essai dans 2 s";
+                d.Retry = true;
+            }
+            else if (ex is ChainFaultException)
+            {
+                d.State = EngineState.Error;
+                d.Message = "Erreur dans le traitement du son, envoi coupé : " + Describe(ex.InnerException);
+                d.Latch = true;
+            }
+            else if (ex is COMException || ex.HResult == DeviceInvalidated)
+            {
+                d.State = EngineState.WaitingForDevice;
+                d.Message = (aids ? "Prothèses ou sortie audio indisponibles" : "Sortie audio indisponible") + " : nouvelle tentative dans 2 s";
+                d.Retry = true;
+            }
+            else
+            {
+                d.State = EngineState.Error;
+                d.Message = "Erreur du moteur audio : " + Describe(ex);
+                d.Latch = true;
+            }
+            return d;
+        }
+
+        /// <summary>Vrai si ouvrir ce couple capture/rendu renverrait vers le périphérique capté.</summary>
+        internal static bool IsLoopRisk(TestMode mode, string captureId, string renderId)
+        {
+            if (mode == TestMode.SameDeviceMuted || mode == TestMode.DiscardOutput) return false;
+            return string.IsNullOrEmpty(captureId) || string.IsNullOrEmpty(renderId) || SameId(captureId, renderId);
+        }
+
+        /// <summary>
+        /// Remplissage du rendu (fonction pure). Données : jusqu'à min(libre, 2·cible − remplissage).
+        /// Si, après ces données, le remplissage reste sous cible/4, on comble par du silence jusqu'à la cible
+        /// (recentrage de la réserve, même quand quelques données étaient disponibles).
+        /// </summary>
+        internal static void PlanRenderFill(int freeFrames, int paddingFrames, int availableFrames, int targetFrames,
+            out int dataFrames, out int silenceFrames)
+        {
+            int room = Math.Min(freeFrames, 2 * targetFrames - paddingFrames);
+            if (room < 0) room = 0;
+            dataFrames = Math.Min(room, Math.Max(0, availableFrames));
+            silenceFrames = 0;
+            int after = paddingFrames + dataFrames;
+            if (after < targetFrames / 4)
+            {
+                silenceFrames = Math.Min(room - dataFrames, targetFrames - after);
+                if (silenceFrames < 0) silenceFrames = 0;
+            }
+        }
+
+        // Test seulement : ouvre puis referme un flux sur ce couple d'ID, sur le fil appelant.
+        // Renvoie vrai si l'ouverture a été refusée pour risque de larsen.
+        internal bool ProbeOpenRefusedAsLoop(string captureId, string renderId)
+        {
+            OpenStream s;
+            try
+            {
+                s = Open(captureId, renderId);
+            }
+            catch (LoopRiskException)
+            {
+                return true;
+            }
+            Close(s);
+            return false;
         }
 
         private void Run(object arg)
@@ -488,11 +609,13 @@ namespace AudioProtheses.Audio
             {
                 case SupervisorAction.None:
                     if (stream != null && mode == TestMode.None && !SameId(stream.RenderId, wantedOut))
-                        Reopen(renderTarget); // l'utilisateur a choisi une autre sortie
+                        Reopen(defaultId, renderTarget); // l'utilisateur a choisi une autre sortie
                     break;
 
                 case SupervisorAction.StartOrRestart:
-                    Reopen(renderTarget);
+                    // La capture s'ouvre sur l'ID que le superviseur vient de vérifier, jamais sur
+                    // « la sortie par défaut du moment », qui a pu basculer sur les prothèses entre-temps.
+                    Reopen(defaultId, renderTarget);
                     break;
 
                 case SupervisorAction.RestoreDefault:
@@ -528,10 +651,10 @@ namespace AudioProtheses.Audio
             }
         }
 
-        private void Reopen(string renderId)
+        private void Reopen(string captureId, string renderId)
         {
             CloseStream();
-            OpenStream s = Open(renderId);
+            OpenStream s = Open(captureId, renderId);
 
             lock (sync)
             {
@@ -555,14 +678,22 @@ namespace AudioProtheses.Audio
             SetState(EngineState.Running, msg);
         }
 
-        private OpenStream Open(string renderId)
+        private OpenStream Open(string captureId, string renderId)
         {
             OpenStream s = new OpenStream();
             try
             {
                 s.Enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-                s.Enumerator.GetDefaultAudioEndpoint(0, 0, out s.CaptureDevice); // eRender, eConsole
+                s.Enumerator.GetDevice(captureId, out s.CaptureDevice);
                 s.CaptureDevice.GetId(out s.CaptureId);
+                if (mode != TestMode.DiscardOutput)
+                {
+                    string rid = mode == TestMode.SameDeviceMuted ? s.CaptureId : renderId;
+                    s.Enumerator.GetDevice(rid, out s.RenderDevice);
+                    s.RenderDevice.GetId(out s.RenderId);
+                    // Garde anti-larsen, sur les ID réels, avant d'activer quoi que ce soit.
+                    if (IsLoopRisk(mode, s.CaptureId, s.RenderId)) throw new LoopRiskException();
+                }
                 s.CaptureClient = ActivateClient(s.CaptureDevice);
 
                 s.CaptureClient.GetMixFormat(out s.Format);
@@ -595,15 +726,20 @@ namespace AudioProtheses.Audio
                 s.Chain = new ProcessingChain(rate, ch);
                 s.Work = new float[Math.Max((int)captureFrames, 480) * ch];
 
-                if (mode != TestMode.DiscardOutput)
+                if (s.RenderDevice != null)
                 {
-                    string rid = mode == TestMode.SameDeviceMuted ? s.CaptureId : renderId;
-                    s.Enumerator.GetDevice(rid, out s.RenderDevice);
-                    s.RenderDevice.GetId(out s.RenderId);
                     s.RenderClient = ActivateClient(s.RenderDevice);
-                    s.RenderClient.Initialize(0,
-                        StreamFlagsEventCallback | StreamFlagsAutoConvertPcm | StreamFlagsSrcDefaultQuality,
-                        RenderBufferHns, 0, s.Format, IntPtr.Zero);
+                    try
+                    {
+                        s.RenderClient.Initialize(0,
+                            StreamFlagsEventCallback | StreamFlagsAutoConvertPcm | StreamFlagsSrcDefaultQuality,
+                            RenderBufferHns, 0, s.Format, IntPtr.Zero);
+                    }
+                    catch (COMException ex)
+                    {
+                        if (ex.ErrorCode == UnsupportedFormat) throw new RenderFormatRefusedException(s.FormatText);
+                        throw;
+                    }
                     s.RenderEvent = new AutoResetEvent(false);
                     s.RenderClient.SetEventHandle(s.RenderEvent.SafeWaitHandle.DangerousGetHandle());
                     uint renderFrames;
@@ -728,13 +864,14 @@ namespace AudioProtheses.Audio
                 uint padding;
                 s.RenderClient.GetCurrentPadding(out padding);
                 int pad = (int)padding;
-                int target = s.Latency.TargetFrames;
-                int room = Math.Min(s.RenderBufferFrames - pad, 2 * target - pad);
-                int avail = s.Latency.AvailableFrames;
+                int dataFrames;
+                int silenceFrames;
+                PlanRenderFill(s.RenderBufferFrames - pad, pad, s.Latency.AvailableFrames, s.Latency.TargetFrames,
+                    out dataFrames, out silenceFrames);
                 int written = 0;
-                if (room > 0 && avail > 0)
+                if (dataFrames > 0)
                 {
-                    int want = Math.Min(Math.Min(room, avail), s.Out.Length / ch);
+                    int want = Math.Min(dataFrames, s.Out.Length / ch);
                     int got = s.Latency.Read(s.Out, want);
                     if (got > 0)
                     {
@@ -752,18 +889,15 @@ namespace AudioProtheses.Audio
                         written = got;
                     }
                 }
-                else if (room > 0 && avail == 0 && pad < target / 4)
+                if (silenceFrames > 0)
                 {
-                    // Windows n'envoie rien quand tout est silencieux : on comble par du silence.
-                    int fill = Math.Min(room, target - pad);
-                    if (fill > 0)
-                    {
-                        IntPtr p;
-                        s.Render.GetBuffer((uint)fill, out p);
-                        s.Render.ReleaseBuffer((uint)fill, BufferFlagsSilent);
-                        written = fill;
-                        localSilence++;
-                    }
+                    // Réserve sous cible/4 après les données (silence de Windows ou sous-remplissage) :
+                    // on recentre jusqu'à la cible par du silence.
+                    IntPtr p;
+                    s.Render.GetBuffer((uint)silenceFrames, out p);
+                    s.Render.ReleaseBuffer((uint)silenceFrames, BufferFlagsSilent);
+                    written += silenceFrames;
+                    localSilence++;
                 }
                 localLatencyMs = (s.Latency.AvailableFrames + pad + written) * 1000.0 / s.SampleRate;
             }
@@ -808,6 +942,8 @@ namespace AudioProtheses.Audio
             {
                 if (localIn > inPeakLin) inPeakLin = localIn;
                 if (localOut > outPeakLin) outPeakLin = localOut;
+                if (localIn > lifetimeInPeakLin) lifetimeInPeakLin = localIn;
+                if (localOut > lifetimeOutPeakLin) lifetimeOutPeakLin = localOut;
                 capturedFrames += localCaptured;
                 silenceFills += localSilence;
                 latencyMs = s != null ? localLatencyMs : 0;
@@ -820,30 +956,13 @@ namespace AudioProtheses.Audio
         private bool HandleFault(Exception ex)
         {
             CloseStream();
-            if (ex is FormatNotSupportedException)
+            FaultDecision d = ClassifyFault(ex, mode);
+            if (d.Latch)
             {
-                LatchError(ex.Message);
-                return false;
+                lock (sync) { errorLatched = true; }
             }
-            if (ex is ChainFaultException)
-            {
-                LatchError("Erreur dans le traitement du son, envoi coupé : " + Describe(ex.InnerException));
-                return false;
-            }
-            if (ex is COMException || ex.HResult == DeviceInvalidated)
-            {
-                string what = mode == TestMode.None ? "Prothèses ou sortie audio indisponibles" : "Sortie audio indisponible";
-                SetState(EngineState.WaitingForDevice, what + " : nouvelle tentative dans 2 s");
-                return true;
-            }
-            LatchError("Erreur du moteur audio : " + Describe(ex));
-            return false;
-        }
-
-        private void LatchError(string message)
-        {
-            lock (sync) { errorLatched = true; }
-            SetState(EngineState.Error, message);
+            SetState(d.State, d.Message);
+            return d.Retry;
         }
 
         private static string Describe(Exception ex)

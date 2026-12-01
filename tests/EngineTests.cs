@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Media;
+using System.Runtime.InteropServices;
 using System.Threading;
 using AudioProtheses.Audio;
 using AudioProtheses.Dsp;
@@ -114,17 +115,37 @@ namespace AudioProtheses.Tests
             {
                 lock (seen) seen.Add(((AudioEngine)sender).State);
             };
-            EngineStats stats;
+            EngineStats stats = null;
+            Thread player = null;
             try
             {
                 engine.Start();
-                Thread.Sleep(3000);
-                stats = engine.GetStats();
+                WaitFor(delegate { return engine.State == EngineState.Running; }, 1500);
+
+                // Un vrai son passe dans la chaîne : la crête envoyée doit rester 100 dB sous la crête captée.
+                player = new Thread(delegate()
+                {
+                    try
+                    {
+                        using (SoundPlayer p = new SoundPlayer(DingPath)) p.PlaySync();
+                    }
+                    catch (Exception) { }
+                });
+                player.IsBackground = true;
+                player.Start();
+
+                Stopwatch sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 3000)
+                {
+                    Thread.Sleep(50);
+                    stats = engine.GetStats();
+                }
                 Check.Equal(engine.State, EngineState.Running, "état (" + engine.StatusMessage + ")");
             }
             finally
             {
                 engine.Stop();
+                if (player != null) player.Join(5000);
             }
             lock (seen)
             {
@@ -133,7 +154,17 @@ namespace AudioProtheses.Tests
             }
             Check.True(stats.SampleRate > 0, "SampleRate > 0");
             Check.True(stats.Channels > 0, "Channels > 0");
-            Check.True(stats.OutPeakDb < -60, "envoi inaudible (" + stats.OutPeakDb + " dB)");
+            // Crêtes sans plancher (EngineStats s'arrête à -120 dB, trop haut pour un Ding capté vers -40 dB).
+            double inLin, outLin;
+            engine.GetLifetimePeaks(out inLin, out outLin);
+            double inPeak = inLin > 0 ? 20 * Math.Log10(inLin) : double.NegativeInfinity;
+            double outPeak = outLin > 0 ? 20 * Math.Log10(outLin) : double.NegativeInfinity;
+            string peaks = "entrée " + inPeak.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                + " dB, sortie " + outPeak.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " dB";
+            Check.True(inPeak > -60, "crête captée > -60 dB (" + peaks + ")");
+            Check.True(outLin > 0, "du son a bien été envoyé (" + peaks + ")");
+            Check.True(outPeak < inPeak - 90, "envoi atténué d'au moins 90 dB (" + peaks + ")");
+            Console.WriteLine("    crêtes : " + peaks);
             Console.WriteLine("    format " + stats.Format + ", trames " + stats.CapturedFrames
                 + ", silences comblés " + stats.SilenceFills + ", sauts " + stats.Drops
                 + ", latence " + stats.LatencyMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms");
@@ -189,6 +220,102 @@ namespace AudioProtheses.Tests
                 engine.Stop();
             }
             Check.Equal(engine.State, EngineState.Stopped, "état après Stop");
+        }
+
+        // Garde anti-larsen dans Open : capture et rendu sur le même périphérique en mode normal → refus,
+        // avant toute activation (aucun flux démarré, aucun son). Le mode SameDeviceMuted en est exempté.
+        [Device]
+        public static void OpenRefusesCaptureEqualToRender()
+        {
+            string defaultId = DeviceManager.GetDefaultOutputId();
+            Check.True(!string.IsNullOrEmpty(defaultId), "sortie par défaut présente");
+            AudioEngine normal = new AudioEngine(TestMode.None);
+            Check.True(normal.ProbeOpenRefusedAsLoop(defaultId, defaultId), "mode normal : capture = rendu refusé");
+            Check.True(normal.ProbeOpenRefusedAsLoop(defaultId, defaultId.ToUpperInvariant()), "comparaison sans casse");
+            AudioEngine muted = new AudioEngine(TestMode.SameDeviceMuted);
+            Check.True(!muted.ProbeOpenRefusedAsLoop(defaultId, defaultId), "SameDeviceMuted : même sortie permise");
+        }
+
+        public static void LoopRiskRule()
+        {
+            Check.True(AudioEngine.IsLoopRisk(TestMode.None, "{a}", "{A}"), "même ID, casse différente");
+            Check.True(AudioEngine.IsLoopRisk(TestMode.None, "{a}", null), "rendu inconnu");
+            Check.True(AudioEngine.IsLoopRisk(TestMode.None, null, "{b}"), "capture inconnue");
+            Check.True(!AudioEngine.IsLoopRisk(TestMode.None, "{a}", "{b}"), "périphériques distincts");
+            Check.True(!AudioEngine.IsLoopRisk(TestMode.SameDeviceMuted, "{a}", "{a}"), "mode muet exempté");
+            Check.True(!AudioEngine.IsLoopRisk(TestMode.DiscardOutput, "{a}", null), "pas de rendu");
+        }
+
+        public static void FaultClassification()
+        {
+            AudioEngine.FaultDecision d;
+
+            d = AudioEngine.ClassifyFault(new AudioEngine.RenderFormatRefusedException("48000 Hz, 2 canaux, float 32"), TestMode.None);
+            Check.Equal(d.State, EngineState.WaitingForDevice, "format refusé : état");
+            Check.True(d.Retry && !d.Latch, "format refusé : réessai dans 2 s");
+            Check.Equal(d.Message, "Les prothèses refusent le format audio (48000 Hz, 2 canaux, float 32) : nouvel essai dans 2 s", "format refusé : message");
+
+            d = AudioEngine.ClassifyFault(new COMException("x", unchecked((int)0x88890004)), TestMode.None);
+            Check.Equal(d.State, EngineState.WaitingForDevice, "périphérique invalidé : état");
+            Check.True(d.Retry && !d.Latch, "périphérique invalidé : réessai");
+
+            d = AudioEngine.ClassifyFault(new AudioEngine.LoopRiskException(), TestMode.None);
+            Check.Equal(d.State, EngineState.LoopPrevented, "larsen : état");
+            Check.True(!d.Retry && !d.Latch, "larsen : ni réessai rapide ni verrou");
+            Check.True(d.Message.IndexOf("éviter l'écho", StringComparison.Ordinal) >= 0, "larsen : message anti-écho");
+
+            d = AudioEngine.ClassifyFault(new AudioEngine.FormatNotSupportedException("Format audio non pris en charge : x"), TestMode.None);
+            Check.Equal(d.State, EngineState.Error, "format de capture : état");
+            Check.True(d.Latch && !d.Retry, "format de capture : verrouillé");
+
+            d = AudioEngine.ClassifyFault(new AudioEngine.ChainFaultException(new InvalidOperationException("boum")), TestMode.None);
+            Check.Equal(d.State, EngineState.Error, "chaîne : état");
+            Check.True(d.Latch, "chaîne : verrouillé");
+
+            d = AudioEngine.ClassifyFault(new InvalidOperationException("autre"), TestMode.None);
+            Check.Equal(d.State, EngineState.Error, "autre : état");
+            Check.True(d.Latch, "autre : verrouillé");
+        }
+
+        public static void RenderFillPlan()
+        {
+            int data, silence;
+            const int target = 1200; // 25 ms à 48 kHz ; cible/4 = 300
+
+            // Nominal : réserve correcte, on écrit ce qui est disponible.
+            AudioEngine.PlanRenderFill(3600, 1200, 480, target, out data, out silence);
+            Check.Equal(data, 480, "nominal : données");
+            Check.Equal(silence, 0, "nominal : silence");
+
+            // Tampon vide et rendu vide : silence jusqu'à la cible.
+            AudioEngine.PlanRenderFill(4800, 0, 0, target, out data, out silence);
+            Check.Equal(data, 0, "vide : données");
+            Check.Equal(silence, target, "vide : silence jusqu'à la cible");
+
+            // Sous-remplissage avec un peu de données : données puis recentrage à la cible.
+            AudioEngine.PlanRenderFill(4700, 100, 50, target, out data, out silence);
+            Check.Equal(data, 50, "recentrage : données");
+            Check.Equal(silence, target - 150, "recentrage : silence");
+
+            // Juste au-dessus de cible/4 après les données : pas de silence.
+            AudioEngine.PlanRenderFill(4700, 100, 200, target, out data, out silence);
+            Check.Equal(data, 200, "seuil : données");
+            Check.Equal(silence, 0, "seuil : silence");
+
+            // Plafond 2·cible.
+            AudioEngine.PlanRenderFill(2800, 2000, 5000, target, out data, out silence);
+            Check.Equal(data, 2 * target - 2000, "plafond : données");
+            Check.Equal(silence, 0, "plafond : silence");
+
+            // Remplissage déjà au-delà de 2·cible : rien.
+            AudioEngine.PlanRenderFill(2200, 2600, 5000, target, out data, out silence);
+            Check.Equal(data, 0, "au-delà du plafond : données");
+            Check.Equal(silence, 0, "au-delà du plafond : silence");
+
+            // Place libre limitante.
+            AudioEngine.PlanRenderFill(100, 100, 5000, target, out data, out silence);
+            Check.Equal(data, 100, "place libre : données");
+            Check.Equal(silence, 0, "place libre : silence");
         }
 
         private delegate bool Condition();
