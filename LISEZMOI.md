@@ -54,13 +54,20 @@ AudioProtheses capte le son du PC, le règle, puis l'envoie lui-même aux proth�
 - **Veille automatique** : quand le PC ne joue aucun son pendant 3 secondes, l'app coupe d'elle-même l'envoi (« En veille (pas de son) ») ; dès qu'un son revient, elle rouvre la sortie des prothèses. Réglage dans ⚙ : « Couper l'envoi quand il n'y a pas de son, après … secondes » (cochée par défaut, de 1 à 60 s). La pause manuelle passe avant : en pause, un son ne réveille rien.
 - **Limite** : au retour du son, le tout début est perdu, le temps que les prothèses se reconnectent (environ une demi-seconde à deux secondes). Pour un appel Teams ou une vidéo, mets la durée plus haut, ou décoche la case, si ce début coupé te gêne.
 
+**Ne pas entendre les sons de Windows dans les prothèses** (bips, sons des notifications de Windows)
+- Le bouton **Sons Windows : entendus** (en haut, à gauche de « Prothèses : actives ») passe à **Sons Windows : coupés**. Même chose par clic droit sur l'icône → **Sons de Windows dans les prothèses** (coché = entendus), ou dans ⚙ → « Envoyer aux prothèses les sons de Windows ». Le choix est mémorisé ; par défaut, ils sont entendus (rien ne change).
+- Sur **coupés** : dès que Windows commence un bip ou un son de notification, l'envoi aux prothèses baisse jusqu'au silence en 5 millisecondes (sans clic), puis remonte doucement environ 0,15 seconde après la fin du son. Pendant ce temps, la ligne d'état affiche « Son Windows coupé ». Les haut-parleurs du PC, eux, jouent le son normalement. Le lien Bluetooth reste ouvert : ce n'est pas une pause, tes prothèses ne repassent pas en mode normal.
+- **Limite** : pendant le son de Windows, c'est **tout l'envoi** qui est coupé, voix comprise : si un bip arrive pendant un appel Teams, tu perds la voix pendant le bip (environ une seconde et demie pour un bip, un peu plus pour une notification).
+- Seuls les sons **de Windows** sont concernés. Les sons de Teams (sonnerie, message), d'Outlook ou du navigateur viennent de ces programmes eux-mêmes : ils passent toujours dans les prothèses. (Exception possible : une bannière de notification affichée par Windows pour un programme et qui sonne avec le son de Windows est coupée, comme les autres sons de Windows.)
+- En veille, un son de Windows seul ne réveille pas l'envoi (les prothèses restent en mode normal).
+
 **L'icône près de l'horloge** (si tu ne la vois pas, clique sur la petite flèche « ^ » à gauche de l'horloge)
 - Couleur : **vert** = le son passe ; **bleu** = en veille (pas de son) ; **gris** = prothèses en pause, ou app arrêtée ; **orange** = en attente ou larsen évité ; **rouge** = erreur.
-- Double-clic : ouvre la fenêtre. Clic droit : Ouvrir, Mettre les prothèses en pause, Son brut, Préréglages, **Quitter**.
+- Double-clic : ouvre la fenêtre. Clic droit : Ouvrir, Mettre les prothèses en pause, Son brut, Sons de Windows dans les prothèses, Préréglages, **Quitter**.
 - Une bulle t'avertit quand l'app passe en attente, en « larsen évité » ou en erreur, et quand le son revient. La pause et la veille ne font pas de bulle.
 - **Quitter** (clic droit sur l'icône) arrête vraiment l'app. Si tu relances l'app alors qu'elle tourne déjà, c'est la fenêtre existante qui revient au premier plan.
 
-**Paramètres (⚙)** : lancer à l'ouverture de session, remettre automatiquement les haut-parleurs du PC en sortie par défaut, couper l'envoi quand il n'y a pas de son (et après combien de secondes), rappel du montage, et un **diagnostic** copiable (à coller dans un message si tu me demandes de l'aide).
+**Paramètres (⚙)** : lancer à l'ouverture de session, remettre automatiquement les haut-parleurs du PC en sortie par défaut, couper l'envoi quand il n'y a pas de son (et après combien de secondes), envoyer ou non les sons de Windows aux prothèses, rappel du montage, et un **diagnostic** copiable (à coller dans un message si tu me demandes de l'aide).
 
 ## 4. Que faire selon l'état
 
@@ -75,6 +82,7 @@ AudioProtheses capte le son du PC, le règle, puis l'envoie lui-même aux proth�
 | **Rouge — Erreur** | Le message dit pourquoi (par exemple le son du PC est dans un format que l'app ne prend pas en charge, ou une erreur dans le traitement du son). L'app ne réessaie pas seule. | Lis le message. Choisis de nouveau tes prothèses dans la liste de sortie, ou quitte et relance l'app. Si ça persiste : ⚙ → Diagnostic → Copier, et envoie-le moi. |
 | **Bandeau « mains libres »** | La sortie choisie est la version téléphone des prothèses : son de mauvaise qualité. | Dans Teams, choisis le micro du PC. Dans AudioProtheses, prends l'autre sortie des prothèses (stéréo). |
 | **Bandeau « sortie coupée »** | La sortie des prothèses est coupée (ou son volume est à 0) dans les paramètres son de Windows : l'app marche, les niveaux bougent, mais tu n'entends rien. | Paramètres de Windows → Système → Son → clique sur tes prothèses et réactive le son (ou remonte le volume). Le bandeau disparaît seul. |
+| **« Son Windows coupé »** (ligne d'état) | « Sons Windows : coupés » est choisi et Windows joue un bip ou une notification : rien n'est envoyé aux prothèses pendant ce son. | Rien : l'envoi reprend seul juste après. Si un son de Windows s'entend quand même dans les prothèses : ⚙ → Diagnostic → Copier, et envoie-le moi. |
 | **Son qui craque** | Le Bluetooth manque de réserve. | Rapproche les prothèses, éloigne d'autres appareils Bluetooth ; note-le pour la recette. |
 
 Si l'app ne démarre pas du tout, une fenêtre d'erreur s'affiche et le détail est écrit dans `%APPDATA%\AudioProtheses\erreur.log`.

@@ -46,6 +46,17 @@ Date : ____ · Version du zip : ____ · Prothèses : ____
 - [ ] Après 10 minutes avec plusieurs veilles et reprises : ⚙ → Diagnostic, « Sauts (dérive) » et « Silences comblés » restent faibles : ____ / ____.
 - [ ] Relancer l'app après une pause : les prothèses sont actives (la pause n'est pas mémorisée).
 
+## Sons de Windows dans les prothèses
+- [ ] Par défaut (bouton **Sons Windows : entendus**) : un bip de Windows s'entend dans les prothèses comme avant.
+- [ ] Bouton → **Sons Windows : coupés** (puis relancer l'app : le choix est resté ; le menu de l'icône et ⚙ affichent le même état).
+- [ ] Pendant une vidéo, provoquer un **bip** de Windows (par exemple `[System.Media.SystemSounds]::Asterisk.Play()` dans PowerShell, ou une boîte « Voulez-vous enregistrer ? ») : le bip s'entend sur les haut-parleurs du PC, **pas dans les prothèses** (ni son début) ; la vidéo s'interrompt dans les prothèses le temps du bip, **sans clic** ni à la coupure ni à la reprise ; la reprise est propre (pas de saut de volume). « Son Windows coupé » s'affiche pendant le bip.
+- [ ] Même chose avec une **notification Windows** (bannière en bas à droite avec le son de Windows, par exemple au branchement d'une clé USB) : son non entendu dans les prothèses. Noter aussi ce que font les notifications de Teams et d'Outlook : leur son passe-t-il dans les prothèses ? Teams : oui / non ; Outlook : oui / non. (Attendu : un son joué par le programme lui-même passe ; une bannière Windows qui sonne avec le son de Windows est coupée.)
+- [ ] **Pendant un appel Teams** : bip de Windows → la voix de l'interlocuteur est coupée le temps du bip (limite connue), le bip n'arrive pas dans les prothèses, la voix revient proprement juste après. Durée de voix perdue gênante ? oui / non : ____.
+- [ ] Les prothèses ne repassent **pas** en mode normal pendant la coupure (le Bluetooth reste ouvert : ce n'est pas la pause).
+- [ ] En veille (icône bleue), un bip de Windows seul ne réveille pas l'envoi (les prothèses restent en mode normal).
+- [ ] ⚙ → Diagnostic après quelques bips : « Session « Sons système » : trouvée (rappel en place) » ; « Sons de Windows coupés » compte les bips ; **« Avance de la coupure sur le son »** : noter la dernière et le minimum (____ ms / ____ ms) et le nombre **« en retard »** (____). Si « en retard » n'est pas 0, ou si le début d'un bip s'entend : le noter (piste : ajouter quelques ms de latence seulement sur « coupés », voir la spec § 5.1).
+- [ ] Changer la sortie par défaut de Windows (haut-parleurs ↔ casque ou station d'accueil), puis bip : toujours coupé (la session est retrouvée sur la nouvelle sortie).
+
 ## Teams
 - [ ] **Vrai appel Teams** : la voix ne baisse pas quand l'appel démarre.
 - [ ] Atténuation de Teams pendant un appel : les autres sons (musique, vidéo) ne sont pas baissés de 80 % dans les prothèses ; si la voix de l'interlocuteur baisse au début de l'appel, le noter.
