@@ -316,6 +316,86 @@ namespace AudioProtheses.Tests
             Check.Equal(engine.State, EngineState.Stopped, "état après Stop");
         }
 
+        // Sons de Windows sur le matériel : SystemSounds passe par la session « Sons système » (contrairement au Ding de
+        // SoundPlayer, qui passe par la session du processus de test). Rendu à -100 dB, seul le bip s'entend.
+        [Device]
+        public static void SystemSoundSessionIsFoundAndNotified()
+        {
+            AudioProtheses.Interop.IMMDeviceEnumerator en = null;
+            AudioProtheses.Interop.IMMDevice dev = null;
+            SystemSoundSession ss = null;
+            try
+            {
+                en = (AudioProtheses.Interop.IMMDeviceEnumerator)new AudioProtheses.Interop.MMDeviceEnumeratorCom();
+                en.GetDefaultAudioEndpoint(0, 0, out dev);
+                ss = SystemSoundSession.TryOpen(dev);
+                Check.True(ss != null, "session « Sons système » trouvée sur la sortie par défaut");
+                Check.True(ss.Notified, "rappel OnStateChanged enregistré");
+                Check.True(WaitFor(delegate { return !ss.Active; }, 5000), "session inactive avant le bip (PC silencieux)");
+                int before = ss.Activations;
+                PlaySystemSound();
+                Check.True(WaitFor(delegate { return ss.Activations > before && ss.Active; }, 2000), "activation vue par le rappel");
+                Check.True(WaitFor(delegate { return ss.ReadLoud(); }, 1000), "compteur de crête de la session non nul pendant le bip");
+                Check.True(WaitFor(delegate { return !ss.Active; }, 5000), "session de nouveau inactive après le bip");
+            }
+            finally
+            {
+                if (ss != null) ss.Dispose();
+                if (dev != null) Marshal.ReleaseComObject(dev);
+                if (en != null) Marshal.ReleaseComObject(en);
+            }
+        }
+
+        [Device]
+        public static void SystemSoundIsCutBeforeItIsCaptured()
+        {
+            AudioEngine engine = new AudioEngine(TestMode.SameDeviceMuted);
+            engine.SetIdleCut(false, 3);   // rendu ouvert : on mesure la coupure pendant l'envoi
+            engine.SystemSoundsToAids = false;
+            try
+            {
+                engine.Start();
+                Check.True(WaitFor(delegate { return engine.State == EngineState.Running && engine.GetStats().SystemSoundSessionFound; }, 3000),
+                    "session « Sons système » trouvée par le moteur (" + engine.StatusMessage + ")");
+                Thread.Sleep(300);
+                EngineStats a = engine.GetStats();
+                Check.True(!a.SystemSoundCut, "pas de coupure au repos");
+                PlaySystemSound();
+                Check.True(WaitFor(delegate { return engine.GetStats().SystemSoundCut; }, 2000), "coupure pendant le bip");
+                Check.True(WaitFor(delegate { return engine.GetStats().SystemSoundLeadMeasures > a.SystemSoundLeadMeasures; }, 2000),
+                    "avance mesurée (PC silencieux avant le bip)");
+                Check.True(WaitFor(delegate { return !engine.GetStats().SystemSoundCut; }, 5000), "reprise après le bip");
+                EngineStats b = engine.GetStats();
+                Console.WriteLine("    avance de la coupure sur le son capté : " + b.SystemSoundLastLeadMs + " ms (minimum "
+                    + b.SystemSoundMinLeadMs + " ms), coupures " + b.SystemSoundCuts + ", en retard " + b.SystemSoundLateCuts);
+                Check.Equal(b.SystemSoundCuts, a.SystemSoundCuts + 1, "une seule coupure pour un bip");
+                Check.True(b.SystemSoundLastLeadMs > 0, "la coupure précède le son capté");
+                Check.Equal(b.SystemSoundLateCuts, a.SystemSoundLateCuts, "aucune coupure en retard");
+                Check.Equal(engine.State, EngineState.Running, "le rendu reste ouvert (ni pause ni veille)");
+                Check.True(b.RenderOpen, "rendu ouvert");
+
+                // Veille : un bip seul ne réveille pas l'envoi.
+                engine.SetIdleCut(true, 1);
+                Check.True(WaitFor(delegate { return engine.State == EngineState.Idle; }, 4000), "veille après 1 s de silence");
+                PlaySystemSound();
+                Check.True(WaitFor(delegate { return engine.GetStats().SystemSoundCut; }, 2000), "coupure pendant le bip en veille");
+                Thread.Sleep(1500);
+                Check.Equal(engine.State, EngineState.Idle, "un son de Windows coupé ne réveille pas la veille");
+
+                engine.SystemSoundsToAids = true;
+                Check.True(WaitFor(delegate { return !engine.GetStats().SystemSoundSessionFound; }, 2000), "réglage « oui » : session libérée");
+            }
+            finally
+            {
+                engine.Stop();
+            }
+        }
+
+        private static void PlaySystemSound()
+        {
+            SystemSounds.Asterisk.Play();
+        }
+
         private static void PlayDing()
         {
             Thread t = new Thread(delegate()

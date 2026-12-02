@@ -42,6 +42,8 @@ namespace AudioProtheses.Ui
 
         public void SetIdleCut(bool on, int holdSeconds) { }
 
+        public bool SystemSoundsToAids { get; set; }
+
         public EngineState State { get { return paused ? EngineState.Paused : EngineState.Running; } }
         public string StatusMessage { get { return paused ? AudioEngine.MsgPaused : "Actif"; } }
 

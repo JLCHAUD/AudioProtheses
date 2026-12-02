@@ -105,23 +105,69 @@ namespace AudioProtheses.Interop
         void UnregisterAudioSessionNotification(IntPtr client);
     }
 
+    // GetState : AudioSessionState (0 inactive, 1 active, 2 expirée). IsSystemSoundsSession renvoie S_OK (0) pour la
+    // session « Sons système », S_FALSE (1) sinon : d'où PreserveSig (S_FALSE ne lève pas d'exception).
     [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IAudioSessionControl2
     {
-        void GetState(out IntPtr state);
+        void GetState(out int state);
         void GetDisplayName(out IntPtr name);
         void SetDisplayName(IntPtr name, IntPtr eventContext);
         void GetIconPath(out IntPtr path);
         void SetIconPath(IntPtr path, IntPtr eventContext);
         void GetGroupingParam(out IntPtr groupingParam);
         void SetGroupingParam(IntPtr groupingParam, IntPtr eventContext);
-        void RegisterAudioSessionNotification(IntPtr client);
-        void UnregisterAudioSessionNotification(IntPtr client);
+        void RegisterAudioSessionNotification(IAudioSessionEvents client);
+        void UnregisterAudioSessionNotification(IAudioSessionEvents client);
         void GetSessionIdentifier(out IntPtr id);
         void GetSessionInstanceIdentifier(out IntPtr id);
-        void GetProcessId(out IntPtr pid);
-        void IsSystemSoundsSession();
+        void GetProcessId(out uint pid);
+        [PreserveSig] int IsSystemSoundsSession();
         void SetDuckingPreference([MarshalAs(UnmanagedType.Bool)] bool optOut);
+    }
+
+    // Rappels d'une session (audiopolicy.h), appelés par Windows sur un fil de travail MTA quelconque : l'implémentation
+    // ne fait qu'écrire des champs (aucun appel COM, aucune allocation). Les paramètres inutilisés restent des IntPtr.
+    [ComImport, Guid("24918ACC-64B3-37C1-8CA9-74A66E9957A8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioSessionEvents
+    {
+        [PreserveSig] int OnDisplayNameChanged(IntPtr newDisplayName, IntPtr eventContext);
+        [PreserveSig] int OnIconPathChanged(IntPtr newIconPath, IntPtr eventContext);
+        [PreserveSig] int OnSimpleVolumeChanged(float newVolume, int newMute, IntPtr eventContext);
+        [PreserveSig] int OnChannelVolumeChanged(uint channelCount, IntPtr newChannelVolumes, uint changedChannel, IntPtr eventContext);
+        [PreserveSig] int OnGroupingParamChanged(IntPtr newGroupingParam, IntPtr eventContext);
+        [PreserveSig] int OnStateChanged(int newState);
+        [PreserveSig] int OnSessionDisconnected(int disconnectReason);
+    }
+
+    // IAudioSessionManager puis IAudioSessionManager2 ; seules GetSessionEnumerator est appelée.
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioSessionManager2
+    {
+        void GetAudioSessionControl(IntPtr sessionGuid, int streamFlags, out IntPtr sessionControl);
+        void GetSimpleAudioVolume(IntPtr sessionGuid, int streamFlags, out IntPtr audioVolume);
+        void GetSessionEnumerator(out IAudioSessionEnumerator sessionEnum);
+        void RegisterSessionNotification(IntPtr sessionNotification);
+        void UnregisterSessionNotification(IntPtr sessionNotification);
+        void RegisterDuckNotification(IntPtr sessionId, IntPtr duckNotification);
+        void UnregisterDuckNotification(IntPtr duckNotification);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioSessionEnumerator
+    {
+        void GetCount(out int count);
+        void GetSession(int index, out IAudioSessionControl2 session);
+    }
+
+    // Compteur de crête : obtenu par QueryInterface sur le contrôle d'une session (niveau de cette session seule).
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioMeterInformation
+    {
+        [PreserveSig] int GetPeakValue(out float peak);
+        void GetMeteringChannelCount(out uint channelCount);
+        void GetChannelsPeakValues(uint channelCount, IntPtr peakValues);
+        void QueryHardwareSupport(out uint hardwareSupportMask);
     }
 
     // Volume et coupure d'un périphérique (endpointvolume.h). L'app ne fait que LIRE : GetMasterVolumeLevelScalar, GetMasterVolumeLevel

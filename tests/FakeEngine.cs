@@ -26,6 +26,16 @@ namespace AudioProtheses.Tests
         public int IdleCutSeconds = -1;
         public int SetIdleCutCount;
 
+        // Sons de Windows : réglage reçu et coupure simulée (publiée seulement pendant l'envoi, comme le vrai moteur).
+        public bool SystemSoundsToAidsValue = true;
+        public int SetSystemSoundsCount;
+        public bool SystemSoundCutValue;
+        public long SystemSoundCutsValue;
+        public bool SystemSoundSessionFoundValue;
+        public double SystemSoundLastLeadMsValue = -1;
+        public double SystemSoundMinLeadMsValue = -1;
+        public long SystemSoundLeadMeasuresValue;
+
         private bool bypass;
         private bool paused;
         private string restoreCandidateId;
@@ -63,6 +73,16 @@ namespace AudioProtheses.Tests
             {
                 paused = value;
                 StateValue = value ? EngineState.Paused : EngineState.Running;
+            }
+        }
+
+        public bool SystemSoundsToAids
+        {
+            get { return SystemSoundsToAidsValue; }
+            set
+            {
+                SystemSoundsToAidsValue = value;
+                SetSystemSoundsCount++;
             }
         }
 
@@ -117,6 +137,13 @@ namespace AudioProtheses.Tests
             s.OutputMuted = OutputMuted;
             s.OutputVolume = OutputVolume;
             s.RenderOpen = StateValue == EngineState.Running;
+            s.SystemSoundCut = SystemSoundCutValue && !SystemSoundsToAidsValue;
+            s.SystemSoundCuts = SystemSoundCutsValue;
+            s.SystemSoundSessionFound = SystemSoundSessionFoundValue;
+            s.SystemSoundSessionNotified = SystemSoundSessionFoundValue;
+            s.SystemSoundLastLeadMs = SystemSoundLastLeadMsValue;
+            s.SystemSoundMinLeadMs = SystemSoundMinLeadMsValue;
+            s.SystemSoundLeadMeasures = SystemSoundLeadMeasuresValue;
             return s;
         }
 

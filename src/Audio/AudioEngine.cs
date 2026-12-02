@@ -86,10 +86,16 @@ namespace AudioProtheses.Audio
         private bool idleCutOn = true;
         private int idleHoldMs = SilenceGate.DefaultHoldSeconds * 1000;
         private bool renderOpen;
+        private bool systemSoundsToAids = true;
+        private bool sysCutPublished, sysSessionFound, sysSessionNotified;
+        private long sysCuts, sysLeadMeasures, sysLateCuts;
+        private double sysLastLeadMs = -1, sysMinLeadMs = -1;
 
         // Fil audio seulement.
         private OpenStream stream;
         private readonly SilenceGate gate = new SilenceGate();
+        private readonly SystemSoundGate sysGate = new SystemSoundGate();
+        private bool cutSystemSounds;
         private Stopwatch clock = Stopwatch.StartNew();
         private long nowMs;
         private bool restoreFailed;
@@ -247,6 +253,20 @@ namespace AudioProtheses.Audio
             }
         }
 
+        public bool SystemSoundsToAids
+        {
+            get { lock (sync) { return systemSoundsToAids; } }
+            set
+            {
+                lock (sync)
+                {
+                    if (systemSoundsToAids == value) return;
+                    systemSoundsToAids = value;
+                    checkRequested = true;   // la supervision ouvre ou libère la session « Sons système » tout de suite
+                }
+            }
+        }
+
         public void SetIdleCut(bool on, int holdSeconds)
         {
             lock (sync)
@@ -303,6 +323,14 @@ namespace AudioProtheses.Audio
                 st.OutputMuted = outputVolumeKnown && outputMuted;
                 st.OutputVolume = outputVolumeKnown ? outputVolume : -1;
                 st.RenderOpen = renderOpen;
+                st.SystemSoundCut = sysCutPublished;
+                st.SystemSoundCuts = sysCuts;
+                st.SystemSoundSessionFound = sysSessionFound;
+                st.SystemSoundSessionNotified = sysSessionNotified;
+                st.SystemSoundLastLeadMs = sysLastLeadMs;
+                st.SystemSoundMinLeadMs = sysMinLeadMs;
+                st.SystemSoundLeadMeasures = sysLeadMeasures;
+                st.SystemSoundLateCuts = sysLateCuts;
             }
             return st;
         }
@@ -376,6 +404,7 @@ namespace AudioProtheses.Audio
             public float[] Work;
             public float[] Out;
             public RenderLink Link;         // ouverture/fermeture du rendu selon la porte (null en DiscardOutput)
+            public SystemSoundSession SystemSession;   // « Sons système » de la sortie captée ; null si réglage « oui » ou introuvable
         }
 
         internal sealed class FormatNotSupportedException : Exception
@@ -584,7 +613,9 @@ namespace AudioProtheses.Audio
                     gate.ManualPause = manualPause;
                     gate.AutoEnabled = idleCutOn;
                     gate.HoldMs = idleHoldMs;
+                    cutSystemSounds = !systemSoundsToAids;
                 }
+                sysGate.Enabled = cutSystemSounds;
                 if (requested) retryAt = 0;
 
                 if (requested || timedOut || now >= nextCheck)
@@ -602,6 +633,7 @@ namespace AudioProtheses.Audio
                         }
                     }
                     PublishOutputVolume();
+                    MaintainSystemSession();
                 }
 
                 s = stream;
@@ -1084,10 +1116,83 @@ namespace AudioProtheses.Audio
             return id;
         }
 
+        /// <summary>
+        /// Fil audio, à chaque supervision (1 s, ou tout de suite après un changement de réglage ou une réouverture) :
+        /// ouvre la session « Sons système » de la sortie captée quand le réglage est « non » (elle peut ne pas exister
+        /// encore : nouvel essai à la seconde suivante), la libère sur « oui », la rouvre si Windows l'a déconnectée, et
+        /// relit son état (rappel manqué). Ne lève jamais : sans session, rien n'est coupé.
+        /// </summary>
+        private void MaintainSystemSession()
+        {
+            OpenStream s = stream;
+            bool found = false, notified = false;
+            try
+            {
+                if (s != null)
+                {
+                    if (!cutSystemSounds || (s.SystemSession != null && s.SystemSession.Disconnected))
+                        CloseSystemSession(s);
+                    if (cutSystemSounds)
+                    {
+                        if (s.SystemSession == null)
+                        {
+                            s.SystemSession = SystemSoundSession.TryOpen(s.CaptureDevice);
+                            if (s.SystemSession != null) sysGate.Rebase(s.SystemSession.Activations);
+                        }
+                        else
+                        {
+                            s.SystemSession.Resync();
+                        }
+                    }
+                    found = s.SystemSession != null;
+                    notified = found && s.SystemSession.Notified;
+                }
+            }
+            catch (Exception)
+            {
+                found = false;
+            }
+            lock (sync)
+            {
+                sysSessionFound = found;
+                sysSessionNotified = notified;
+            }
+        }
+
+        private static void CloseSystemSession(OpenStream s)
+        {
+            SystemSoundSession ss = s.SystemSession;
+            s.SystemSession = null;
+            if (ss != null) ss.Dispose();
+        }
+
+        /// <summary>
+        /// Avant de traiter les paquets captés : la coupure des sons de Windows est décidée et posée sur la chaîne. La
+        /// session devient active 30 à 45 ms avant que son son arrive dans la capture : la coupure (fondu de 5 ms, à l'entrée
+        /// de la chaîne) est en place quand il arrive.
+        /// </summary>
+        private void UpdateSystemCut(OpenStream s)
+        {
+            SystemSoundSession ss = s.SystemSession;
+            bool active = false;
+            bool loud = false;
+            int acts = sysGate.SeenActivations;
+            if (ss != null)
+            {
+                active = ss.Active;
+                acts = ss.Activations;
+                if (active && cutSystemSounds) loud = ss.ReadLoud();
+            }
+            s.Chain.SystemSoundCut = sysGate.Update(nowMs, active, acts, loud);
+        }
+
         private void Pump(OpenStream s)
         {
             int ch = s.Channels;
             int workFrames = s.Work.Length / ch;
+
+            // 0. Coupure des sons de Windows, avant les paquets de ce tour.
+            UpdateSystemCut(s);
 
             // 1. Vider la capture : chaîne → spectre → tampon de latence.
             uint packet;
@@ -1113,7 +1218,9 @@ namespace AudioProtheses.Audio
 
                     float pk = Peak(s.Work, count);
                     if (pk > localIn) localIn = pk;
-                    gate.Observe(nowMs, pk);   // avant la chaîne ; paquet marqué silencieux : crête 0
+                    sysGate.ObserveCapture(nowMs, pk);   // mesure de l'avance de la coupure sur le son
+                    // Avant la chaîne ; paquet marqué silencieux : crête 0. Un son de Windows coupé ne réveille pas la veille.
+                    if (SystemSoundGate.ShouldObserveForIdle(sysGate.Cut, gate.Decide(nowMs))) gate.Observe(nowMs, pk);
 
                     try
                     {
@@ -1231,6 +1338,12 @@ namespace AudioProtheses.Audio
                 silenceFills += localSilence;
                 latencyMs = s != null ? localLatencyMs : 0;
                 if (s != null) streamDrops = drops;
+                sysCutPublished = s != null && sysGate.Cut;
+                sysCuts = sysGate.Cuts;
+                sysLastLeadMs = sysGate.LastLeadMs;
+                sysMinLeadMs = sysGate.MinLeadMs;
+                sysLeadMeasures = sysGate.LeadMeasures;
+                sysLateCuts = sysGate.LateCuts;
             }
             ResetLocals();
         }
@@ -1270,6 +1383,9 @@ namespace AudioProtheses.Audio
                 outputVolumeKnown = false;
                 outputMuted = false;
                 outputVolume = -1;
+                sysSessionFound = false;
+                sysSessionNotified = false;
+                sysCutPublished = false;
             }
             Close(s);
         }
@@ -1281,6 +1397,7 @@ namespace AudioProtheses.Audio
                 try { s.CaptureClient.Stop(); } catch (Exception) { }
             }
             ReleaseRender(s);
+            CloseSystemSession(s);   // avant le périphérique capté dont elle dépend
             Release(s.Capture); s.Capture = null;
             Release(s.CaptureClient); s.CaptureClient = null;
             Release(s.CaptureDevice); s.CaptureDevice = null;

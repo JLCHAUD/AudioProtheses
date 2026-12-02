@@ -26,6 +26,17 @@ namespace AudioProtheses.Audio
         public double OutputVolume = -1;     // volume Windows de la sortie, 0 à 1 ; -1 si inconnu
         public bool OutputVolumeKnown;       // faux : lecture impossible (mode test sans rendu, activation refusée, flux fermé)
         public bool RenderOpen;              // le client de rendu vers les prothèses est ouvert (faux en pause et en veille)
+
+        // Sons de Windows (réglage « non ») : coupure en cours, nombre de coupures, session « Sons système » trouvée,
+        // avance mesurée de la coupure sur l'arrivée du son dans la capture (-1 : pas encore mesurée).
+        public bool SystemSoundCut;
+        public long SystemSoundCuts;
+        public bool SystemSoundSessionFound;
+        public bool SystemSoundSessionNotified;   // rappel OnStateChanged en place (sinon : relevé chaque seconde)
+        public double SystemSoundLastLeadMs = -1;
+        public double SystemSoundMinLeadMs = -1;
+        public long SystemSoundLeadMeasures;
+        public long SystemSoundLateCuts;     // son capté dans le même tour que la coupure : début passé pendant le fondu
     }
 
     /// <summary>
@@ -48,6 +59,13 @@ namespace AudioProtheses.Audio
         /// continue, le superviseur ne rouvre rien et ne touche pas à la sortie par défaut de Windows. Non mémorisée.
         /// </summary>
         bool OutputPaused { get; set; }
+
+        /// <summary>
+        /// Faux : quand la session « Sons système » de la sortie captée (bips, notifications de Windows) devient active,
+        /// l'envoi aux prothèses est coupé en 5 ms puis repris en 30 ms après le son (SystemSoundGate). Le rendu reste
+        /// ouvert (ce n'est ni la pause ni la veille). Vrai (défaut) : rien ne change.
+        /// </summary>
+        bool SystemSoundsToAids { get; set; }
 
         /// <summary>Veille : libérer la sortie après holdSeconds de silence continu (borné par SilenceGate).</summary>
         void SetIdleCut(bool on, int holdSeconds);
