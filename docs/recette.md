@@ -28,6 +28,8 @@ Date : ____ · Version du zip : ____ · Prothèses : ____
 - [ ] Préréglages existants après l'adoucissement (Plat, Graves +, Voix claire, Teams, et les préréglages personnels déjà enregistrés) : ils sonnent comme avant ou mieux, sans excès ni manque nouveau ; noter ceux à retoucher : ____.
 - [ ] Préréglages (Plat, Graves +, Voix claire, Teams, un préréglage personnel enregistré puis rechargé) : le son change comme attendu, « (modifié) » apparaît puis disparaît à l'enregistrement.
 - [ ] Le spectre et les niveaux bougent en temps réel ; l'indicateur du limiteur s'allume sur un son très fort.
+- [ ] **Graphe du compresseur**, à l'échelle d'affichage du PC pro (125 % ou 150 %, noter laquelle : ____ %) : la fenêtre tient dans l'écran (taille par défaut 1100 × 760, ramenée à la hauteur de l'écran), rien ne se chevauche dans les panneaux du bas, les chiffres des axes (−60 à 0), « seuil », « plafond −1 dBFS » et l'échelle de la réduction (0, −12, −24) se lisent sans effort. Si la fenêtre avait une taille mémorisée plus petite, l'agrandir une fois.
+- [ ] Graphe, comportement : bouger **Seuil**, **Taux**, **Genou**, **Compensation** et **Volume** déplace la courbe aussitôt ; **Désactivé** la rend grise et droite ; le point blanc suit le son (il disparaît dans le silence) ; la bande « Réduction » monte sur un passage fort puis redescend au rythme du **Relâchement**. Compréhensible ? oui / non. Remarques : ____.
 - [ ] Décalage image/son acceptable sur une vidéo.
 - [ ] Graves + : si le son sature ou si la voix est écrasée, essayer des valeurs plus douces (+4 / +6 au lieu de +6 / +8) — valeurs à affiner avec Jean-Luc. Valeurs retenues : ____.
 - [ ] Quitter pendant une vidéo : le clic éventuel est-il gênant ? oui / non.
