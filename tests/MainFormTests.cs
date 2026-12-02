@@ -19,10 +19,13 @@ namespace AudioProtheses.Tests
             public readonly PresetStore Presets;
             public readonly MainForm Form;
 
-            public Rig()
+            public Rig() : this(true) { }
+
+            public Rig(bool systemSoundsToAids)
             {
                 Dir = Path.Combine(Path.GetTempPath(), "AudioProthesesTests_" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(Dir);
+                Settings.SystemSoundsToAids = systemSoundsToAids;
                 Presets = new PresetStore(Dir);
                 Form = new MainForm(Engine, Settings, Presets, Dir, Outputs);
             }
@@ -592,6 +595,110 @@ namespace AudioProtheses.Tests
             Check.True(SettingsDialog.BuildDiagnostic(e, s).Contains("Envoi vers les prothèses : En veille (pas de son)"), "en veille");
             s.IdleCut = false;
             Check.True(SettingsDialog.BuildDiagnostic(e, s).Contains("Coupure quand il n'y a pas de son : non"), "veille désactivée");
+        }
+
+        public static void SystemSoundsButtonTogglesAndPersists()
+        {
+            using (Rig r = new Rig())
+            {
+                Check.True(r.Engine.SetSystemSoundsCount >= 1 && r.Engine.SystemSoundsToAids, "réglage « oui » transmis au moteur à l'ouverture");
+                Check.True(r.Form.SystemSoundsToAids, "oui par défaut");
+                Check.Equal(r.Form.SystemSoundsButtonText, "Sons Windows : entendus", "texte du bouton");
+                Check.True(r.Form.SystemSoundsButtonAccessibleName.Contains("entendus"), "nom accessible");
+                Check.True(r.Form.SystemSoundsButtonAccessibleDescription.Contains("haut-parleurs"), "description accessible");
+
+                r.Form.ToggleSystemSounds();
+                Check.True(!r.Engine.SystemSoundsToAids, "moteur : sons de Windows coupés");
+                Check.True(!r.Settings.SystemSoundsToAids, "réglage mémorisé");
+                Check.Equal(r.Form.SystemSoundsButtonText, "Sons Windows : coupés", "texte du bouton, coupés");
+                Check.True(r.Form.SystemSoundsButtonAccessibleName.Contains("coupés"), "nom accessible, coupés");
+                r.Form.FlushSave();
+                Check.True(!AppSettings.Load(r.Dir).SystemSoundsToAids, "réglage enregistré dans settings.ini");
+
+                r.Form.ToggleSystemSounds();
+                Check.True(r.Engine.SystemSoundsToAids && r.Settings.SystemSoundsToAids, "retour à « oui »");
+            }
+        }
+
+        public static void SavedSystemSoundsSettingReachesEngine()
+        {
+            using (Rig r = new Rig(false))
+            {
+                Check.True(!r.Engine.SystemSoundsToAids, "réglage « non » mémorisé transmis au moteur à l'ouverture");
+                Check.Equal(r.Form.SystemSoundsButtonText, "Sons Windows : coupés", "bouton à l'ouverture");
+            }
+        }
+
+        public static void StatusShowsSystemSoundCut()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Form.ToggleSystemSounds();
+                r.Engine.SystemSoundCutValue = true;
+                r.Form.Tick40();
+                Check.Equal(r.Form.StatusText, MainForm.SystemSoundCutStatus, "ligne d'état pendant un son de Windows");
+                r.Engine.SystemSoundCutValue = false;
+                r.Form.Tick40();
+                Check.Equal(r.Form.StatusText, "Moteur factice", "ligne d'état après le son");
+                r.Engine.SystemSoundCutValue = true;
+                r.Engine.OutputPaused = true;
+                r.Form.Tick40();
+                Check.Equal(r.Form.StatusText, AudioEngine.MsgPaused, "en pause : la pause l'emporte");
+            }
+        }
+
+        public static void TrayMenuItemForSystemSounds()
+        {
+            using (Rig r = new Rig())
+            {
+                System.Windows.Forms.ToolStripMenuItem it = TrayController.MakeSystemSoundsItem(r.Form);
+                Check.Equal(it.Text, "Sons de Windows dans les prothèses", "libellé du menu");
+                TrayController.RefreshSystemSoundsItem(it, r.Form);
+                Check.True(it.Checked, "cochée par défaut");
+                it.PerformClick();
+                Check.True(!r.Engine.SystemSoundsToAids && !r.Settings.SystemSoundsToAids, "clic : sons de Windows coupés");
+                TrayController.RefreshSystemSoundsItem(it, r.Form);
+                Check.True(!it.Checked, "décochée");
+                Check.Equal(r.Form.SystemSoundsButtonText, "Sons Windows : coupés", "le bouton de la fenêtre suit");
+                it.Dispose();
+            }
+        }
+
+        public static void SettingsDialogSystemSounds()
+        {
+            AppSettings s = new AppSettings();
+            FakeEngine e = new FakeEngine();
+            using (SettingsDialog d = new SettingsDialog(s, e, delegate(bool on) { }))
+            {
+                Check.True(d.SystemSoundsBox.Checked, "cochée par défaut");
+                Check.True(d.SystemSoundsBox.Text.Contains("sons de Windows"), "libellé : " + d.SystemSoundsBox.Text);
+                d.SystemSoundsBox.Checked = false;
+                Check.True(!s.SystemSoundsToAids && !e.SystemSoundsToAids, "décochée : réglage et moteur");
+            }
+        }
+
+        public static void DiagnosticShowsSystemSounds()
+        {
+            AppSettings s = new AppSettings();
+            FakeEngine e = new FakeEngine();
+            string t = SettingsDialog.BuildDiagnostic(e, s);
+            Check.True(t.Contains("Sons de Windows dans les prothèses : oui"), "oui : " + t);
+            Check.True(!t.Contains("Session « Sons système »"), "rien d'autre quand c'est oui");
+            s.SystemSoundsToAids = false;
+            e.SystemSoundsToAids = false;
+            t = SettingsDialog.BuildDiagnostic(e, s);
+            Check.True(t.Contains("Sons de Windows dans les prothèses : non"), "non : " + t);
+            Check.True(t.Contains("Session « Sons système » : introuvable"), "session introuvable : " + t);
+            Check.True(t.Contains("Avance de la coupure sur le son : pas encore mesurée"), "pas de mesure : " + t);
+            e.SystemSoundSessionFoundValue = true;
+            e.SystemSoundCutsValue = 4;
+            e.SystemSoundLastLeadMsValue = 21;
+            e.SystemSoundMinLeadMsValue = 10;
+            e.SystemSoundLeadMeasuresValue = 3;
+            t = SettingsDialog.BuildDiagnostic(e, s);
+            Check.True(t.Contains("Session « Sons système » : trouvée"), "trouvée : " + t);
+            Check.True(t.Contains("Sons de Windows coupés : 4"), "compteur : " + t);
+            Check.True(t.Contains("Avance de la coupure sur le son : dernière 21 ms, minimum 10 ms (3 mesures, 0 en retard)"), "avance : " + t);
         }
 
         public static void SettingsDialogAutoStartAndRestore()

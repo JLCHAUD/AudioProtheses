@@ -246,11 +246,12 @@ namespace AudioProtheses.Ui
         private bool allowClose;
         private double inHold = -120, outHold = -120, compInHold = -120;
         private bool holdIsRaw;
+        private bool lastSystemCut;   // un son de Windows est coupé en ce moment (dernière mesure)
 
         // Contrôles
         private StatusLine statusLine;
         private ComboBox outputCombo, presetCombo;
-        private DarkButton btnSave, btnSaveAs, btnRename, btnDelete, btnRaw, btnTreated, btnSettings, btnPause;
+        private DarkButton btnSave, btnSaveAs, btnRename, btnDelete, btnRaw, btnTreated, btnSettings, btnPause, btnSystemSounds;
         private Label banner;
         private EqGraph eqGraph;
         private DarkButton btnView31, btnView10, btnFlat;
@@ -309,6 +310,7 @@ namespace AudioProtheses.Ui
             // Le moteur reçoit les réglages mémorisés dès l'ouverture.
             engine.ApplySettings(settings.Chain.Clone());
             engine.SetIdleCut(settings.IdleCut, settings.IdleCutSeconds);
+            engine.SystemSoundsToAids = settings.SystemSoundsToAids;
             RefreshStatus(null);
         }
 
@@ -432,6 +434,60 @@ namespace AudioProtheses.Ui
                     : "Le son est envoyé aux prothèses. Appuie pour les mettre en pause.";
             }
             btnPause.On = paused;
+        }
+
+        // ------------------------------------------------------------------ sons de Windows
+
+        internal const int SystemSoundsButtonWidth = 180;
+
+        /// <summary>Ligne d'état pendant qu'un son de Windows est coupé (réglage « non »).</summary>
+        public const string SystemSoundCutStatus = "Son Windows coupé";
+
+        /// <summary>« Sons de Windows dans les prothèses » : oui (défaut) ou non.</summary>
+        public bool SystemSoundsToAids
+        {
+            get { return settings.SystemSoundsToAids; }
+        }
+
+        /// <summary>Réglage persistant : le moteur, le bouton et settings.ini suivent.</summary>
+        public void SetSystemSoundsToAids(bool toAids)
+        {
+            settings.SystemSoundsToAids = toAids;
+            engine.SystemSoundsToAids = toAids;
+            if (toAids) lastSystemCut = false;
+            RefreshStatus(null);
+            ScheduleSave();
+        }
+
+        public void ToggleSystemSounds()
+        {
+            SetSystemSoundsToAids(!settings.SystemSoundsToAids);
+        }
+
+        internal static string SystemSoundsButtonLabel(bool toAids)
+        {
+            return toAids ? "Sons Windows : entendus" : "Sons Windows : coupés";
+        }
+
+        internal string SystemSoundsButtonText { get { return btnSystemSounds.Text; } }
+        internal string SystemSoundsButtonAccessibleName { get { return btnSystemSounds.AccessibleName; } }
+        internal string SystemSoundsButtonAccessibleDescription { get { return btnSystemSounds.AccessibleDescription; } }
+
+        private void RefreshSystemSoundsButton()
+        {
+            bool toAids = settings.SystemSoundsToAids;
+            string text = SystemSoundsButtonLabel(toAids);
+            if (btnSystemSounds.Text != text || btnSystemSounds.AccessibleName == null)
+            {
+                btnSystemSounds.Text = text;
+                btnSystemSounds.AccessibleName = text;
+                btnSystemSounds.AccessibleDescription = toAids
+                    ? "Les bips et notifications de Windows sont envoyés aux prothèses. Appuie pour ne plus les y entendre : "
+                        + "ils resteront sur les haut-parleurs du PC."
+                    : "Les bips et notifications de Windows restent sur les haut-parleurs du PC : pendant ces sons, rien n'est "
+                        + "envoyé aux prothèses, voix comprise. Appuie pour les entendre de nouveau dans les prothèses.";
+            }
+            btnSystemSounds.On = !toAids;
         }
 
         public void SelectOutput(string id)
@@ -565,6 +621,7 @@ namespace AudioProtheses.Ui
             if (st != null)
             {
                 lastHandsFree = st.OutputIsHandsFree;
+                lastSystemCut = st.SystemSoundCut;
                 lastVolumeWarning = NextVolumeWarning(lastVolumeWarning, engine.State, st);
                 inHold = Math.Max(st.InPeakDb, inHold - 3.0);
                 outHold = Math.Max(st.OutPeakDb, outHold - 3.0);
@@ -641,9 +698,11 @@ namespace AudioProtheses.Ui
             EngineState state = engine.State;
             string msg = engine.StatusMessage ?? "";
             Color dot = Theme.ForState(state);
+            if (state == EngineState.Running && lastSystemCut && !settings.SystemSoundsToAids) msg = SystemSoundCutStatus;
             if (saveError != null) { msg = saveError; dot = Theme.Bad; }
             statusLine.SetStatus(dot, msg, settings.OutputDeviceName);
             RefreshPauseButton();   // l'icône peut aussi basculer la pause
+            RefreshSystemSoundsButton();   // l'icône et les paramètres aussi
 
             string text = null;
             if (state == EngineState.Paused)
@@ -859,6 +918,10 @@ namespace AudioProtheses.Ui
             btnPause.AccessibleDescription = "Le son est envoyé aux prothèses. Appuie pour les mettre en pause.";
             tips.SetToolTip(btnPause, "Pause : plus rien n'est envoyé, les prothèses repassent en mode normal");
             Controls.Add(btnPause);
+            btnSystemSounds = DarkButton.Make(SystemSoundsButtonLabel(true), SystemSoundsButtonWidth, delegate(object s, EventArgs e) { ToggleSystemSounds(); });
+            btnSystemSounds.AccessibleRole = AccessibleRole.CheckButton;
+            tips.SetToolTip(btnSystemSounds, "Bips et notifications de Windows : les entendre ou non dans les prothèses (ils restent sur les haut-parleurs du PC)");
+            Controls.Add(btnSystemSounds);
             btnSettings = DarkButton.Make("⚙", 40, OnSettingsClick);
             btnSettings.Font = new Font("Segoe UI Symbol", 12f, FontStyle.Regular, GraphicsUnit.Point);
             tips.SetToolTip(btnRaw, "Brut : le son du PC, sans aucun traitement");
@@ -990,7 +1053,7 @@ namespace AudioProtheses.Ui
             if (W < 200 || H < 200) return;
             SuspendLayout();
 
-            // Ligne 1 : état à gauche ; pause des prothèses, Brut | Traité et paramètres à droite.
+            // Ligne 1 : état à gauche ; sons de Windows, pause des prothèses, Brut | Traité et paramètres à droite.
             int y = 8;
             int x = W - Pad - 40;
             btnSettings.SetBounds(x, y, 40, 32);
@@ -1000,6 +1063,8 @@ namespace AudioProtheses.Ui
             btnRaw.SetBounds(x, y, 72, 32);
             x -= 10 + 196;
             btnPause.SetBounds(x, y, 196, 32);
+            x -= 10 + SystemSoundsButtonWidth;
+            btnSystemSounds.SetBounds(x, y, SystemSoundsButtonWidth, 32);
             statusLine.SetBounds(Pad, y, Math.Max(50, x - 14 - Pad), 32);
             y += 32 + 8;
 

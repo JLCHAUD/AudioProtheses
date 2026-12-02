@@ -20,6 +20,7 @@ namespace AudioProtheses.Ui
         private readonly CheckBox autoRestoreBox;
         private readonly CheckBox idleCutBox;
         private readonly NumericUpDown idleSecondsBox;
+        private readonly CheckBox systemSoundsBox;
         private readonly TextBox diagBox;
         private bool loading;
 
@@ -41,7 +42,7 @@ namespace AudioProtheses.Ui
             MinimizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(660, 626);
+            ClientSize = new Size(660, 662);
 
             autoStartBox = MakeCheck("Lancer à l'ouverture de session", s.AutoStart, 16);
             autoStartBox.CheckedChanged += OnAutoStartChanged;
@@ -80,10 +81,15 @@ namespace AudioProtheses.Ui
             secondsLabel.BackColor = Theme.Background;
             Controls.Add(secondsLabel);
 
+            systemSoundsBox = MakeCheck("Envoyer aux prothèses les sons de Windows (bips, notifications)", s.SystemSoundsToAids, 124);
+            systemSoundsBox.AccessibleDescription = "Décoché : pendant un bip ou une notification de Windows, rien n'est envoyé aux prothèses, voix comprise ; le son reste sur les haut-parleurs du PC.";
+            systemSoundsBox.CheckedChanged += OnSystemSoundsChanged;
+            Controls.Add(systemSoundsBox);
+
             Label note = new Label();
             note.AutoSize = false;
             note.UseMnemonic = false;
-            note.SetBounds(16, 132, 628, 112);
+            note.SetBounds(16, 168, 628, 112);
             note.BackColor = Theme.Panel;
             note.ForeColor = Theme.Text;
             note.Padding = new Padding(12, 8, 12, 8);
@@ -96,7 +102,7 @@ namespace AudioProtheses.Ui
             Label diagTitle = new Label();
             diagTitle.AutoSize = false;
             diagTitle.UseMnemonic = false;
-            diagTitle.SetBounds(16, 258, 628, 26);
+            diagTitle.SetBounds(16, 294, 628, 26);
             diagTitle.Text = "Diagnostic";
             diagTitle.Font = new Font("Segoe UI Semibold", 10f, FontStyle.Regular, GraphicsUnit.Point);
             diagTitle.ForeColor = Theme.Accent;
@@ -111,17 +117,17 @@ namespace AudioProtheses.Ui
             diagBox.BackColor = Theme.Panel;
             diagBox.ForeColor = Theme.Text;
             diagBox.Font = new Font("Consolas", 10f, FontStyle.Regular, GraphicsUnit.Point);
-            diagBox.SetBounds(16, 286, 628, 276);
+            diagBox.SetBounds(16, 322, 628, 276);
             Controls.Add(diagBox);
 
             DarkButton copy = DarkButton.Make("Copier", 110, OnCopyClick);
-            copy.Location = new Point(16, 576);
+            copy.Location = new Point(16, 612);
             Controls.Add(copy);
             DarkButton refresh = DarkButton.Make("Actualiser", 110, delegate(object o, EventArgs e) { RefreshDiagnostic(); });
-            refresh.Location = new Point(16 + 110 + 8, 576);
+            refresh.Location = new Point(16 + 110 + 8, 612);
             Controls.Add(refresh);
             DarkButton close = DarkButton.Make("Fermer", 110, null);
-            close.Location = new Point(660 - 16 - 110, 576);
+            close.Location = new Point(660 - 16 - 110, 612);
             close.DialogResult = DialogResult.Cancel;
             Controls.Add(close);
             CancelButton = close;
@@ -134,6 +140,7 @@ namespace AudioProtheses.Ui
         internal CheckBox AutoRestoreBox { get { return autoRestoreBox; } }
         internal CheckBox IdleCutBox { get { return idleCutBox; } }
         internal NumericUpDown IdleSecondsBox { get { return idleSecondsBox; } }
+        internal CheckBox SystemSoundsBox { get { return systemSoundsBox; } }
 
         public string DiagnosticText { get { return diagBox.Text; } }
 
@@ -189,6 +196,13 @@ namespace AudioProtheses.Ui
             engine.SetIdleCut(settings.IdleCut, settings.IdleCutSeconds);
         }
 
+        private void OnSystemSoundsChanged(object sender, EventArgs e)
+        {
+            if (loading) return;
+            settings.SystemSoundsToAids = systemSoundsBox.Checked;
+            engine.SystemSoundsToAids = settings.SystemSoundsToAids;
+        }
+
         /// <summary>« En pause », « En veille (pas de son) », « actif » (rendu ouvert) ou « fermé » (fonction pure).</summary>
         internal static string SendingText(EngineState state, EngineStats st)
         {
@@ -218,6 +232,28 @@ namespace AudioProtheses.Ui
             }
         }
 
+        private static void AppendSystemSounds(StringBuilder sb, AppSettings s, EngineStats st)
+        {
+            CultureInfo inv = CultureInfo.InvariantCulture;
+            if (s.SystemSoundsToAids)
+            {
+                sb.AppendLine("Sons de Windows dans les prothèses : oui");
+                return;
+            }
+            sb.AppendLine("Sons de Windows dans les prothèses : non (envoi coupé pendant ces sons)");
+            if (st == null) return;
+            string session = !st.SystemSoundSessionFound ? "introuvable (nouvel essai chaque seconde)"
+                : st.SystemSoundSessionNotified ? "trouvée (rappel en place)" : "trouvée (relevé chaque seconde)";
+            sb.AppendLine("Session « Sons système » : " + session);
+            sb.AppendLine("Sons de Windows coupés : " + st.SystemSoundCuts.ToString(inv) + (st.SystemSoundCut ? " (un en cours)" : ""));
+            if (st.SystemSoundLeadMeasures <= 0)
+                sb.AppendLine("Avance de la coupure sur le son : pas encore mesurée");
+            else
+                sb.AppendLine("Avance de la coupure sur le son : dernière " + st.SystemSoundLastLeadMs.ToString("F0", inv) + " ms, minimum "
+                    + st.SystemSoundMinLeadMs.ToString("F0", inv) + " ms (" + st.SystemSoundLeadMeasures.ToString(inv) + " mesures, "
+                    + st.SystemSoundLateCuts.ToString(inv) + " en retard)");
+        }
+
         internal static string BuildDiagnostic(IEngine engine, AppSettings s)
         {
             CultureInfo inv = CultureInfo.InvariantCulture;
@@ -234,6 +270,7 @@ namespace AudioProtheses.Ui
                 : "non"));
             sb.AppendLine("Sortie : " + (string.IsNullOrEmpty(s.OutputDeviceName) ? "(aucune)" : s.OutputDeviceName)
                 + (string.IsNullOrEmpty(s.OutputDeviceId) ? "" : " [" + s.OutputDeviceId + "]"));
+            AppendSystemSounds(sb, s, st);
             if (st != null)
             {
                 sb.AppendLine("Format : " + (st.Format ?? "(inconnu)"));

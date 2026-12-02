@@ -47,6 +47,7 @@ namespace AudioProtheses.Tests
             s.RestoreCandidateId = "{id-candidat}";
             s.IdleCut = false;
             s.IdleCutSeconds = 7;
+            s.SystemSoundsToAids = false;
             return s;
         }
 
@@ -77,6 +78,7 @@ namespace AudioProtheses.Tests
             Check.Equal<string>(b.RestoreCandidateId, a.RestoreCandidateId, "restore.candidate");
             Check.Equal<bool>(b.IdleCut, a.IdleCut, "idlecut");
             Check.Equal<int>(b.IdleCutSeconds, a.IdleCutSeconds, "idlecut.seconds");
+            Check.Equal<bool>(b.SystemSoundsToAids, a.SystemSoundsToAids, "systemsounds");
         }
 
         public static void RoundTrip()
@@ -145,6 +147,7 @@ namespace AudioProtheses.Tests
                 Check.Equal<int>(s.WindowW, -1, "window");
                 Check.Equal<bool>(s.IdleCut, true, "coupure sans son activée par défaut");
                 Check.Equal<int>(s.IdleCutSeconds, 3, "3 s par défaut");
+                Check.Equal<bool>(s.SystemSoundsToAids, true, "sons de Windows envoyés par défaut (comportement inchangé)");
             }
             finally { Cleanup(dir); }
         }

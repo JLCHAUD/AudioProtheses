@@ -28,6 +28,7 @@ namespace AudioProtheses.Ui
         private readonly ToolStripMenuItem itemOpen;
         private readonly ToolStripMenuItem itemPause;
         private readonly ToolStripMenuItem itemBypass;
+        private readonly ToolStripMenuItem itemSystemSounds;
         private readonly ToolStripMenuItem itemPresets;
         private readonly ToolStripMenuItem itemQuit;
         private readonly Dictionary<EngineState, Icon> icons = new Dictionary<EngineState, Icon>();
@@ -57,6 +58,7 @@ namespace AudioProtheses.Ui
             itemBypass = new ToolStripMenuItem("Son brut (sans traitement)");
             itemBypass.CheckOnClick = false;
             itemBypass.Click += delegate(object s, EventArgs e) { form.ToggleBypass(); };
+            itemSystemSounds = MakeSystemSoundsItem(form);
             itemPresets = new ToolStripMenuItem("Préréglages");
             itemQuit = new ToolStripMenuItem("Quitter");
             // Différé : « Quitter » dispose le menu, ce qui ne doit pas se faire pendant le clic de l'un de ses éléments.
@@ -64,6 +66,7 @@ namespace AudioProtheses.Ui
             menu.Items.Add(itemOpen);
             menu.Items.Add(itemPause);
             menu.Items.Add(itemBypass);
+            menu.Items.Add(itemSystemSounds);
             menu.Items.Add(itemPresets);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(itemQuit);
@@ -109,6 +112,21 @@ namespace AudioProtheses.Ui
         internal static string PauseMenuText(bool paused)
         {
             return paused ? "Réactiver les prothèses" : "Mettre les prothèses en pause";
+        }
+
+        /// <summary>Case du menu « Sons de Windows dans les prothèses » : cochée = entendus ; un clic bascule le réglage persistant.</summary>
+        internal static ToolStripMenuItem MakeSystemSoundsItem(MainForm form)
+        {
+            ToolStripMenuItem it = new ToolStripMenuItem("Sons de Windows dans les prothèses");
+            it.CheckOnClick = false;
+            it.ToolTipText = "Bips et notifications de Windows. Décoché : rien n'est envoyé aux prothèses pendant ces sons (ils restent sur les haut-parleurs).";
+            it.Click += delegate(object s, EventArgs e) { form.ToggleSystemSounds(); };
+            return it;
+        }
+
+        internal static void RefreshSystemSoundsItem(ToolStripMenuItem it, MainForm form)
+        {
+            it.Checked = form.SystemSoundsToAids;
         }
 
         /// <summary>États qui méritent une bulle ; la pause et la veille sont voulues, pas des alertes.</summary>
@@ -240,6 +258,7 @@ namespace AudioProtheses.Ui
         {
             itemPause.Text = PauseMenuText(engine.OutputPaused);
             itemBypass.Checked = engine.Bypass;
+            RefreshSystemSoundsItem(itemSystemSounds, form);
             itemPresets.DropDownItems.Clear();
             string current = form.CurrentPresetName;
             foreach (Preset p in presets.All())

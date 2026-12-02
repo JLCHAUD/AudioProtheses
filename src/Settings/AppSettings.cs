@@ -22,6 +22,8 @@ namespace AudioProtheses.Settings
         // Veille : libérer la sortie des prothèses après IdleCutSeconds sans son (la pause manuelle, elle, n'est pas mémorisée).
         public bool IdleCut = true;
         public int IdleCutSeconds = AudioProtheses.Audio.SilenceGate.DefaultHoldSeconds;
+        // « Sons de Windows dans les prothèses » : faux = l'envoi est coupé pendant les bips et notifications de Windows.
+        public bool SystemSoundsToAids = true;
 
         public static string DefaultDir()
         {
@@ -51,6 +53,7 @@ namespace AudioProtheses.Settings
             string sv = ChainIni.Get(d, "idlecut.seconds");
             if (sv != null && int.TryParse(sv.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out secs))
                 s.IdleCutSeconds = AudioProtheses.Audio.SilenceGate.ClampHoldSeconds(secs);
+            s.SystemSoundsToAids = ChainIni.ReadBool(ChainIni.Get(d, "systemsounds"), s.SystemSoundsToAids);
             ReadWindow(ChainIni.Get(d, "window"), s);
             return s;
         }
@@ -72,6 +75,7 @@ namespace AudioProtheses.Settings
             d["restore.candidate"] = RestoreCandidateId ?? "";
             d["idlecut"] = ChainIni.Bool(IdleCut);
             d["idlecut.seconds"] = AudioProtheses.Audio.SilenceGate.ClampHoldSeconds(IdleCutSeconds).ToString(CultureInfo.InvariantCulture);
+            d["systemsounds"] = ChainIni.Bool(SystemSoundsToAids);
             IniFile.SaveAtomic(FilePath(dir), d);
         }
 
