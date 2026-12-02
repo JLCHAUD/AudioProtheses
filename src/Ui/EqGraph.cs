@@ -171,8 +171,11 @@ namespace AudioProtheses.Ui
                 Rectangle r = new Rectangle(cx - 16, (int)(oy + ph) + 2, 32, MarginBottom - 2);
                 UiUtil.DrawText(g, GridFreqLabels[i], Theme.Small, Theme.Muted, r, TextFormatFlags.HorizontalCenter);
             }
+            // Fenêtre basse (petite taille, panneau du compresseur) : une étiquette sur deux, -10, 0 et +10.
+            bool sparse = ph / (double)(GridDbs.Length - 1) < 17.0;
             for (int i = 0; i < GridDbs.Length; i++)
             {
+                if (sparse && GridDbs[i] % 10 != 0) continue;
                 int cy = (int)Math.Round(oy + DbToY(GridDbs[i], ph));
                 int v = (int)GridDbs[i];
                 string t = v > 0 ? "+" + v : v.ToString();

@@ -14,7 +14,7 @@ namespace AudioProtheses.Ui
     internal sealed class PreviewEngine : IEngine
     {
         private readonly Random rnd = new Random(12345);
-        private readonly DateTime start = DateTime.UtcNow;
+        private long calls;
         private double b0, b1, b2, lp;
         private bool bypass;
         private bool paused;
@@ -55,10 +55,12 @@ namespace AudioProtheses.Ui
 
         public EngineStats GetStats()
         {
-            double t = (DateTime.UtcNow - start).TotalSeconds;
+            // Temps simulé : un appel par tour de minuterie (40 ms), pour que l'aperçu PNG ait un historique qui bouge.
+            double t = ++calls * 0.04;
             EngineStats s = new EngineStats();
             s.InPeakDb = -22 + 8 * Math.Sin(t * 2.1) + rnd.NextDouble() * 2;
             s.OutPeakDb = s.InPeakDb + 3;
+            s.CompressorInputDb = s.InPeakDb + 4;   // égaliseur et pré-gain avant le compresseur
             s.CompressorReductionDb = -Math.Max(0, 4 + 3 * Math.Sin(t * 1.3));
             s.LimiterReductionDb = 0;
             s.LimiterWorkingHard = false;
@@ -188,7 +190,7 @@ namespace AudioProtheses.Ui
                     f.Show();
                     f.PerformLayout();
                     Application.DoEvents();
-                    for (int i = 0; i < 12; i++) f.Tick40();
+                    for (int i = 0; i < 130; i++) f.Tick40();   // 5 s d'historique du compresseur
                     Application.DoEvents();
                     using (Bitmap bmp = new Bitmap(f.Width, f.Height))
                     {

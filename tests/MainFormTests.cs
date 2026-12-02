@@ -61,6 +61,54 @@ namespace AudioProtheses.Tests
             }
         }
 
+        private static void Key(System.Windows.Forms.Control c, System.Windows.Forms.Keys k)
+        {
+            System.Reflection.MethodInfo m = typeof(System.Windows.Forms.Control).GetMethod("OnKeyDown",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            m.Invoke(c, new object[] { new System.Windows.Forms.KeyEventArgs(k) });
+        }
+
+        public static void CompressorGraphFollowsSliders()
+        {
+            using (Rig r = new Rig())
+            {
+                CompressorGraph g = r.Form.CompressorGraphControl;
+                Check.Near(g.ThresholdDb, r.Settings.Chain.Compressor.ThresholdDb, 0, "seuil des réglages au lancement");
+                double before = g.OutputAt(-6);
+                Key(r.Form.ThresholdSlider, System.Windows.Forms.Keys.Right);
+                Check.Near(r.Settings.Chain.Compressor.ThresholdDb, -23, 1e-9, "seuil réglé par le curseur");
+                Check.Near(g.ThresholdDb, -23, 1e-9, "le graphe suit le seuil");
+                Check.True(g.OutputAt(-6) > before, "seuil plus haut : sortie plus haute à -6 dB");
+                double ratioBefore = g.OutputAt(-6);
+                Key(r.Form.RatioSlider, System.Windows.Forms.Keys.Right);
+                Check.Near(g.Ratio, 3.5, 1e-9, "le graphe suit le taux");
+                Check.True(g.OutputAt(-6) < ratioBefore, "taux plus fort : sortie plus basse à -6 dB");
+                r.Form.ToggleCompressor();
+                Check.True(!g.Active, "compresseur désactivé : graphe en gris");
+                Check.Near(g.OutputAt(-6), -6, 1e-9, "désactivé : diagonale");
+                r.Form.SelectPreset("Graves +");
+                Check.Near(g.ThresholdDb, r.Settings.Chain.Compressor.ThresholdDb, 1e-9, "préréglage chargé : le graphe suit");
+                Check.True(g.Active == r.Settings.Chain.Compressor.Enabled, "préréglage chargé : état du compresseur");
+            }
+        }
+
+        public static void CompressorGraphShowsLiveInputAndHistory()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Engine.CompressorInputDb = -18;
+                r.Form.Tick40();
+                Check.Near(r.Form.CompressorGraphControl.LiveInputDb, -18, 1e-9, "point en direct à l'entrée du compresseur");
+                ReductionHistory h = r.Form.ReductionHistoryControl.History;
+                Check.Equal(h.Count, 1, "un échantillon par tour de minuterie");
+                Check.Near(h.Latest, -3, 1e-9, "réduction du moteur");
+                r.Engine.CompressorInputDb = -120;
+                for (int i = 0; i < 200; i++) r.Form.Tick40();
+                Check.Equal(h.Count, h.Capacity, "historique borné");
+                Check.True(r.Form.CompressorGraphControl.LiveInputDb < -60, "silence : le point redescend sous l'échelle");
+            }
+        }
+
         public static void SelectPresetAppliesChain()
         {
             using (Rig r = new Rig())

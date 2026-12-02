@@ -198,7 +198,7 @@ namespace AudioProtheses.Ui
     public sealed class MainForm : Form
     {
         private const int Pad = 12;
-        private const int PanelHeight = 168;
+        private const int PanelHeight = 250;
         private const double SaveDelayMs = 1000;
 
         private static readonly Font TitleFont = new Font("Segoe UI Semibold", 10f, FontStyle.Regular, GraphicsUnit.Point);
@@ -242,7 +242,7 @@ namespace AudioProtheses.Ui
         private bool lastHandsFree;
         private string lastVolumeWarning;
         private bool allowClose;
-        private double inHold = -120, outHold = -120;
+        private double inHold = -120, outHold = -120, compInHold = -120;
 
         // Contrôles
         private StatusLine statusLine;
@@ -256,7 +256,9 @@ namespace AudioProtheses.Ui
         private Panel panelComp, panelLevels;
         private Label compTitle, levelsTitle, limiterLabel;
         private DarkButton btnCompOn;
-        private LevelMeter meterReduction, meterIn, meterOut;
+        private LevelMeter meterIn, meterOut;
+        private CompressorGraph compGraph;
+        private ReductionHistoryGraph compHistory;
         private ParamSlider pThreshold, pRatio, pAttack, pRelease, pKnee, pMakeup, pPre, pVolume;
 
         public MainForm(IEngine engine, AppSettings settings, PresetStore presets, string settingsDir, Func<List<OutputDevice>> listOutputs)
@@ -278,7 +280,7 @@ namespace AudioProtheses.Ui
             BackColor = Theme.Background;
             ForeColor = Theme.Text;
             DoubleBuffered = true;
-            MinimumSize = new Size(900, 600);
+            MinimumSize = new Size(960, 640);
             StartPosition = FormStartPosition.Manual;
             Bounds = InitialBounds();
 
@@ -374,7 +376,21 @@ namespace AudioProtheses.Ui
         {
             engine.Bypass = !engine.Bypass;
             RefreshBypassButtons();
+            RefreshCompressorGraph();
         }
+
+        /// <summary>Active ou désactive le compresseur (bouton « Activé / Désactivé »).</summary>
+        public void ToggleCompressor()
+        {
+            settings.Chain.Compressor.Enabled = !settings.Chain.Compressor.Enabled;
+            RefreshCompressorButton();
+            MarkModified();
+        }
+
+        internal CompressorGraph CompressorGraphControl { get { return compGraph; } }
+        internal ReductionHistoryGraph ReductionHistoryControl { get { return compHistory; } }
+        internal ParamSlider ThresholdSlider { get { return pThreshold; } }
+        internal ParamSlider RatioSlider { get { return pRatio; } }
 
         /// <summary>Met les prothèses en pause (plus aucun flux, le lien Bluetooth peut se fermer) ou les réactive.</summary>
         public void ToggleOutputPause()
@@ -550,7 +566,10 @@ namespace AudioProtheses.Ui
                 outHold = Math.Max(st.OutPeakDb, outHold - 3.0);
                 meterIn.ValueDb = inHold;
                 meterOut.ValueDb = outHold;
-                meterReduction.ValueDb = -Math.Abs(st.CompressorReductionDb);
+                double compIn = double.IsNaN(st.CompressorInputDb) ? -120.0 : st.CompressorInputDb;
+                compInHold = Math.Max(compIn, compInHold - 3.0);
+                compGraph.LiveInputDb = compInHold;
+                compHistory.Push(-Math.Abs(st.CompressorReductionDb));
                 limiterLabel.Text = st.LimiterWorkingHard ? "Limiteur : travaille" : "Limiteur : repos";
                 limiterLabel.ForeColor = st.LimiterWorkingHard ? Theme.Warn : Theme.Muted;
                 UpdateCurveRate(st.SampleRate);
@@ -651,6 +670,7 @@ namespace AudioProtheses.Ui
         {
             settings.PresetModified = true;
             engine.ApplySettings(settings.Chain.Clone());
+            RefreshCompressorGraph();
             ScheduleSave();
             UpdatePresetUi();
         }
@@ -738,7 +758,7 @@ namespace AudioProtheses.Ui
                     if (common.Width >= 120 && common.Height >= 60) return r;
                 }
             }
-            int w = Math.Min(1100, wa.Width), h = Math.Min(680, wa.Height);
+            int w = Math.Min(1100, wa.Width), h = Math.Min(760, wa.Height);
             return new Rectangle(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h);
         }
 
@@ -865,17 +885,15 @@ namespace AudioProtheses.Ui
             panelComp = new Panel();
             panelComp.BackColor = Theme.Panel;
             compTitle = MakeLabel("COMPRESSEUR", TitleFont, Theme.Accent, Theme.Panel, ContentAlignment.MiddleLeft);
-            btnCompOn = DarkButton.Make("Activé", 96, delegate(object s, EventArgs e)
-            {
-                settings.Chain.Compressor.Enabled = !settings.Chain.Compressor.Enabled;
-                RefreshCompressorButton();
-                MarkModified();
-            });
+            btnCompOn = DarkButton.Make("Activé", 96, delegate(object s, EventArgs e) { ToggleCompressor(); });
             btnCompOn.Height = 28;
-            meterReduction = new LevelMeter();
-            meterReduction.Label = "Réduction";
-            meterReduction.Inverted = true;
-            meterReduction.ValueDb = 0;
+            // Courbe de transfert + historique de la réduction : remplacent l'ancien compteur « Réduction »
+            // (la valeur actuelle est écrite à gauche de l'historique).
+            compGraph = new CompressorGraph();
+            compGraph.BackColor = Theme.Panel;
+            compHistory = new ReductionHistoryGraph();
+            tips.SetToolTip(compGraph, "Niveau de sortie selon le niveau d'entrée du compresseur. Le point : le son actuel.");
+            tips.SetToolTip(compHistory, "Réduction de gain du compresseur sur les 5 dernières secondes");
             pThreshold = MakeParam("Seuil", "dB", -60, 0, 1, delegate(object s, EventArgs e) { settings.Chain.Compressor.ThresholdDb = pThreshold.Value; MarkModified(); });
             pRatio = MakeParam("Taux", ": 1", 1, 20, 0.5, delegate(object s, EventArgs e) { settings.Chain.Compressor.Ratio = pRatio.Value; MarkModified(); });
             pAttack = MakeParam("Attaque", "ms", 1, 200, 1, delegate(object s, EventArgs e) { settings.Chain.Compressor.AttackMs = pAttack.Value; MarkModified(); });
@@ -884,7 +902,8 @@ namespace AudioProtheses.Ui
             pMakeup = MakeParam("Compensation", "dB", 0, 24, 1, delegate(object s, EventArgs e) { settings.Chain.Compressor.MakeupDb = pMakeup.Value; MarkModified(); });
             panelComp.Controls.Add(compTitle);
             panelComp.Controls.Add(btnCompOn);
-            panelComp.Controls.Add(meterReduction);
+            panelComp.Controls.Add(compGraph);
+            panelComp.Controls.Add(compHistory);
             panelComp.Controls.Add(pThreshold);
             panelComp.Controls.Add(pRatio);
             panelComp.Controls.Add(pAttack);
@@ -988,35 +1007,40 @@ namespace AudioProtheses.Ui
 
             bands.SetBounds(Pad, y, W - 2 * Pad, sliderH);
 
-            // Panneaux du bas.
+            // Panneaux du bas : compresseur (réglages, historique, courbe) puis niveaux, plus étroits.
             int total = W - 2 * Pad - 8;
-            int leftW = (int)Math.Round(total * 0.56);
-            panelComp.SetBounds(Pad, bottomY, leftW, PanelHeight);
-            panelLevels.SetBounds(Pad + leftW + 8, bottomY, total - leftW, PanelHeight);
+            int levelsW = (int)Math.Round(total * 0.3);
+            if (levelsW < 270) levelsW = 270;
+            if (levelsW > 360) levelsW = 360;
+            int compW = total - levelsW;
+            panelComp.SetBounds(Pad, bottomY, compW, PanelHeight);
+            panelLevels.SetBounds(Pad + compW + 8, bottomY, levelsW, PanelHeight);
 
-            // Compresseur.
-            int pw = leftW - 20;
+            // Compresseur : courbe carrée à droite, réglages en deux colonnes à gauche, historique dessous.
+            int cgH = PanelHeight - 16;
+            int cgW = Math.Min(cgH + 14, (int)(compW * 0.42));
+            compGraph.SetBounds(compW - 10 - cgW, 8, cgW, cgH);
+            int pw = Math.Max(40, compW - 10 - cgW - 12 - 10);
             compTitle.SetBounds(10, 8, 128, 28);
             btnCompOn.SetBounds(140, 8, 96, 28);
-            meterReduction.SetBounds(248, 8, Math.Max(40, leftW - 248 - 10), 28);
             int colW = (pw - 12) / 2;
             ParamSlider[] left = new ParamSlider[] { pThreshold, pAttack, pKnee };
             ParamSlider[] right = new ParamSlider[] { pRatio, pRelease, pMakeup };
             for (int i = 0; i < 3; i++)
             {
-                left[i].SetBounds(10, 44 + i * 40, colW, 40);
-                right[i].SetBounds(10 + colW + 12, 44 + i * 40, colW, 40);
+                left[i].SetBounds(10, 42 + i * 40, colW, 40);
+                right[i].SetBounds(10 + colW + 12, 42 + i * 40, colW, 40);
             }
+            compHistory.SetBounds(10, 168, pw, PanelHeight - 168 - 8);
 
-            // Niveaux.
-            int rw = panelLevels.Width - 20;
-            levelsTitle.SetBounds(10, 8, 110, 28);
-            limiterLabel.SetBounds(130, 8, Math.Max(0, rw - 120), 28);
+            // Niveaux : compteurs puis pré-gain et volume l'un sous l'autre.
+            int rw = levelsW - 20;
+            levelsTitle.SetBounds(10, 8, 100, 28);
+            limiterLabel.SetBounds(112, 8, Math.Max(0, rw - 102), 28);
             meterIn.SetBounds(10, 44, rw, 26);
-            meterOut.SetBounds(10, 74, rw, 26);
-            int sw = (rw - 12) / 2;
-            pPre.SetBounds(10, 112, sw, 40);
-            pVolume.SetBounds(10 + sw + 12, 112, sw, 40);
+            meterOut.SetBounds(10, 76, rw, 26);
+            pPre.SetBounds(10, 118, rw, 40);
+            pVolume.SetBounds(10, 166, rw, 40);
 
             ResumeLayout(false);
             Invalidate(true);
@@ -1207,6 +1231,7 @@ namespace AudioProtheses.Ui
             pMakeup.Value = c.Compressor.MakeupDb;
             pPre.Value = c.PreGainDb;
             pVolume.Value = c.VolumeDb;
+            RefreshCompressorGraph();
             SyncPresetCombo();
             UpdatePresetUi();
         }
@@ -1235,6 +1260,11 @@ namespace AudioProtheses.Ui
         {
             btnRaw.On = engine.Bypass;
             btnTreated.On = !engine.Bypass;
+        }
+
+        private void RefreshCompressorGraph()
+        {
+            if (compGraph != null) compGraph.SetSettings(settings.Chain.Compressor, settings.Chain.VolumeDb, engine.Bypass);
         }
 
         private void RefreshCompressorButton()
