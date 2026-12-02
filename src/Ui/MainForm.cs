@@ -200,6 +200,8 @@ namespace AudioProtheses.Ui
         private const int Pad = 12;
         private const int PanelHeight = 250;
         private const double SaveDelayMs = 1000;
+        private static readonly Size BaseMinimumSize = new Size(960, 640);
+        private static readonly Size DefaultSize1 = new Size(1100, 760);
 
         private static readonly Font TitleFont = new Font("Segoe UI Semibold", 10f, FontStyle.Regular, GraphicsUnit.Point);
         private static readonly Color ComboSelected = Color.FromArgb(0x2F, 0x4B, 0x5A);
@@ -243,6 +245,7 @@ namespace AudioProtheses.Ui
         private string lastVolumeWarning;
         private bool allowClose;
         private double inHold = -120, outHold = -120, compInHold = -120;
+        private bool holdIsRaw;
 
         // Contrôles
         private StatusLine statusLine;
@@ -280,9 +283,10 @@ namespace AudioProtheses.Ui
             BackColor = Theme.Background;
             ForeColor = Theme.Text;
             DoubleBuffered = true;
-            MinimumSize = new Size(960, 640);
             StartPosition = FormStartPosition.Manual;
-            Bounds = InitialBounds();
+            Rectangle startBounds = InitialBounds();
+            MinimumSize = FitMinimumSize(BaseMinimumSize, WorkingAreaOf(startBounds));
+            Bounds = startBounds;
 
             BuildControls();
             built = true;
@@ -566,10 +570,15 @@ namespace AudioProtheses.Ui
                 outHold = Math.Max(st.OutPeakDb, outHold - 3.0);
                 meterIn.ValueDb = inHold;
                 meterOut.ValueDb = outHold;
-                double compIn = double.IsNaN(st.CompressorInputDb) ? -120.0 : st.CompressorInputDb;
-                compInHold = Math.Max(compIn, compInHold - 3.0);
+                // Brut : la chaîne envoie l'entrée brute ; le compresseur tourne sur un chemin jeté.
+                bool raw = engine.Bypass;
+                if (raw != holdIsRaw) { compInHold = -120; holdIsRaw = raw; }
+                double live = raw ? st.InPeakDb : st.CompressorInputDb;
+                if (double.IsNaN(live)) live = -120.0;
+                compInHold = Math.Max(live, compInHold - 3.0);
                 compGraph.LiveInputDb = compInHold;
-                compHistory.Push(-Math.Abs(st.CompressorReductionDb));
+                compHistory.Bypass = raw;
+                compHistory.Push(raw ? 0.0 : -Math.Abs(st.CompressorReductionDb));
                 limiterLabel.Text = st.LimiterWorkingHard ? "Limiteur : travaille" : "Limiteur : repos";
                 limiterLabel.ForeColor = st.LimiterWorkingHard ? Theme.Warn : Theme.Muted;
                 UpdateCurveRate(st.SampleRate);
@@ -694,7 +703,36 @@ namespace AudioProtheses.Ui
         protected override void OnResizeEnd(EventArgs e)
         {
             base.OnResizeEnd(e);
+            // Fenêtre déplacée sur un autre écran : le minimum suit sa zone de travail.
+            try { MinimumSize = FitMinimumSize(BaseMinimumSize, Screen.FromControl(this).WorkingArea); }
+            catch (Exception) { }
             CaptureWindowBounds();
+        }
+
+        /// <summary>Taille minimale bornée à la zone de travail (écran plus petit que le minimum : la zone de travail).</summary>
+        internal static Size FitMinimumSize(Size min, Rectangle workingArea)
+        {
+            return new Size(Math.Max(1, Math.Min(min.Width, workingArea.Width)), Math.Max(1, Math.Min(min.Height, workingArea.Height)));
+        }
+
+        /// <summary>
+        /// Ramène une fenêtre dans la zone de travail (fonction pure) : au moins le minimum borné, au plus la zone,
+        /// puis déplacée pour y tenir entièrement.
+        /// </summary>
+        internal static Rectangle FitToWorkingArea(Rectangle r, Size min, Rectangle workingArea)
+        {
+            Size m = FitMinimumSize(min, workingArea);
+            int w = Math.Min(Math.Max(r.Width, m.Width), workingArea.Width);
+            int h = Math.Min(Math.Max(r.Height, m.Height), workingArea.Height);
+            int x = Math.Max(workingArea.Left, Math.Min(r.X, workingArea.Right - w));
+            int y = Math.Max(workingArea.Top, Math.Min(r.Y, workingArea.Bottom - h));
+            return new Rectangle(x, y, w, h);
+        }
+
+        private static Rectangle WorkingAreaOf(Rectangle r)
+        {
+            try { return Screen.FromRectangle(r).WorkingArea; }
+            catch (Exception) { return new Rectangle(0, 0, 1920, 1040); }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -750,16 +788,16 @@ namespace AudioProtheses.Ui
             if (Screen.PrimaryScreen != null) wa = Screen.PrimaryScreen.WorkingArea;
             if (settings.WindowW > 0 && settings.WindowH > 0)
             {
-                Rectangle r = new Rectangle(settings.WindowX, settings.WindowY,
-                    Math.Max(settings.WindowW, MinimumSize.Width), Math.Max(settings.WindowH, MinimumSize.Height));
+                Rectangle r = new Rectangle(settings.WindowX, settings.WindowY, settings.WindowW, settings.WindowH);
                 foreach (Screen sc in Screen.AllScreens)
                 {
                     Rectangle common = Rectangle.Intersect(r, sc.WorkingArea);
-                    if (common.Width >= 120 && common.Height >= 60) return r;
+                    if (common.Width >= 120 && common.Height >= 60) return FitToWorkingArea(r, BaseMinimumSize, sc.WorkingArea);
                 }
             }
-            int w = Math.Min(1100, wa.Width), h = Math.Min(760, wa.Height);
-            return new Rectangle(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h);
+            Rectangle centered = new Rectangle(wa.X + (wa.Width - DefaultSize1.Width) / 2, wa.Y + (wa.Height - DefaultSize1.Height) / 2,
+                DefaultSize1.Width, DefaultSize1.Height);
+            return FitToWorkingArea(centered, BaseMinimumSize, wa);
         }
 
         // ------------------------------------------------------------------ construction

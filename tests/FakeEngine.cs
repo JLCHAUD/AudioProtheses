@@ -18,6 +18,7 @@ namespace AudioProtheses.Tests
         public bool OutputIsHandsFree;
         public int SampleRateValue = 48000;
         public double CompressorInputDb = -30;   // niveau publié à l'entrée du compresseur
+        public double InPeakDb = -20;            // crête de la capture publiée
         public EngineState StateValue = EngineState.Running;
 
         // Pause et veille : la pause simule ce que fait le vrai moteur (état Paused, rendu fermé).
@@ -97,7 +98,7 @@ namespace AudioProtheses.Tests
         public EngineStats GetStats()
         {
             EngineStats s = new EngineStats();
-            s.InPeakDb = -20;
+            s.InPeakDb = InPeakDb;
             s.OutPeakDb = -18;
             s.CompressorReductionDb = -3;
             s.CompressorInputDb = CompressorInputDb;

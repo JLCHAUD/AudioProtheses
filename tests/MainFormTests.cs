@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using AudioProtheses.Audio;
 using AudioProtheses.Settings;
@@ -107,6 +108,50 @@ namespace AudioProtheses.Tests
                 Check.Equal(h.Count, h.Capacity, "historique borné");
                 Check.True(r.Form.CompressorGraphControl.LiveInputDb < -60, "silence : le point redescend sous l'échelle");
             }
+        }
+
+        public static void CompressorGraphInBypassShowsWhatIsSent()
+        {
+            using (Rig r = new Rig())
+            {
+                r.Engine.InPeakDb = -16;
+                r.Engine.CompressorInputDb = 0;   // pré-gain et égaliseur forts : le chemin traité, jeté en Brut, est haut
+                r.Form.ToggleBypass();
+                r.Form.Tick40();
+                CompressorGraph g = r.Form.CompressorGraphControl;
+                Check.True(g.Bypass && !g.Active, "Brut : courbe grise");
+                Check.Near(g.LiveInputDb, -16, 1e-9, "Brut : point sur l'entrée brute, ce qui est réellement envoyé");
+                Check.True(!g.LiveLimited, "Brut : point pas « limité » à tort");
+                ReductionHistoryGraph h = r.Form.ReductionHistoryControl;
+                Check.True(h.Bypass, "Brut : historique grisé");
+                Check.Near(h.History.Latest, 0, 0, "Brut : aucune réduction n'agit");
+                Check.True(h.AccessibleDescription.Contains("Brut"), "description de l'historique : " + h.AccessibleDescription);
+                r.Form.ToggleBypass();
+                r.Form.Tick40();
+                Check.True(!h.Bypass, "Traité : historique normal");
+                Check.Near(h.History.Latest, -3, 1e-9, "Traité : réduction du moteur");
+                Check.Near(g.LiveInputDb, 0, 1e-9, "Traité : point à l'entrée du compresseur");
+            }
+        }
+
+        public static void WindowSizeFitsWorkingArea()
+        {
+            Size min = new Size(960, 640);
+            Rectangle big = new Rectangle(0, 0, 1920, 1040);
+            Check.Equal(MainForm.FitMinimumSize(min, big), min, "grand écran : minimum inchangé");
+            Rectangle small = new Rectangle(0, 0, 1093, 583);
+            Check.Equal(MainForm.FitMinimumSize(min, small), new Size(960, 583), "petit écran : minimum ramené à la zone de travail");
+            Check.Equal(MainForm.FitMinimumSize(min, new Rectangle(0, 0, 800, 500)), new Size(800, 500), "écran plus petit que le minimum");
+            Rectangle saved = new Rectangle(100, 50, 1100, 900);
+            Rectangle fit = MainForm.FitToWorkingArea(saved, min, small);
+            Check.True(small.Contains(fit), "fenêtre mémorisée ramenée dans la zone de travail : " + fit);
+            Check.Equal(fit.Size, new Size(1093, 583), "taille bornée");
+            Rectangle ok = new Rectangle(10, 20, 1100, 760);
+            Check.Equal(MainForm.FitToWorkingArea(ok, min, big), ok, "déjà dans l'écran : inchangée");
+            Rectangle off = new Rectangle(1500, 900, 1100, 760);
+            Rectangle moved = MainForm.FitToWorkingArea(off, min, big);
+            Check.True(big.Contains(moved) && moved.Size == off.Size, "débordant : déplacée sans être réduite : " + moved);
+            Check.Equal(MainForm.FitToWorkingArea(new Rectangle(0, 0, 500, 300), min, big).Size, min, "trop petite : agrandie au minimum");
         }
 
         public static void SelectPresetAppliesChain()

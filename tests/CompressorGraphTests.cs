@@ -82,6 +82,53 @@ namespace AudioProtheses.Tests
             Check.Near(CompressorCurve.OutputDb(-10, c, -4, true), -10, 1e-9, "brut : ni compresseur ni volume");
         }
 
+        // Bout en bout : un niveau continu (DC, crête = niveau, pas d'écart crête/lissage) traverse la vraie chaîne
+        // (pré-gain → égaliseur plat → compresseur → volume → limiteur) pendant 1 s ; l'enveloppe du compresseur
+        // (attaque 10 ms, relâchement 250 ms) et le limiteur (relâchement 150 ms) sont alors stabilisés à mieux
+        // que 1e-6 dB. Tolérance 0,05 dB : arrondis float et genou évalué au même niveau. Si l'ordre de la chaîne,
+        // la compensation ou le volume divergent de la courbe, l'écart dépasse de loin cette tolérance.
+        private static void CheckChainMatchesCurve(ChainSettings s, double[] inputDb, string what)
+        {
+            foreach (double inDb in inputDb)
+            {
+                ProcessingChain chain = new ProcessingChain(48000, 1);
+                chain.Apply(s);
+                float level = (float)Math.Pow(10, inDb / 20.0);
+                float[] buf = new float[4800];
+                double compInDb = double.NaN, outPeak = 0;
+                for (int block = 0; block < 10; block++)
+                {
+                    for (int i = 0; i < buf.Length; i++) buf[i] = level;
+                    chain.Process(buf, buf.Length);
+                    compInDb = 20 * Math.Log10(chain.CompressorInputPeak);
+                    outPeak = 0;
+                    for (int i = buf.Length - 480; i < buf.Length; i++) outPeak = Math.Max(outPeak, Math.Abs(buf[i]));
+                }
+                double measured = 20 * Math.Log10(outPeak);
+                double expected = CompressorCurve.Displayed(CompressorCurve.OutputDb(compInDb, s.Compressor, s.VolumeDb, false));
+                Check.Near(measured, expected, 0.05, what + ", entrée " + inDb + " dB (compresseur " + compInDb.ToString("0.00") + " dB)");
+            }
+        }
+
+        public static void CurveMatchesProcessingChain()
+        {
+            ChainSettings s = ChainSettings.Default();
+            s.PreGainDb = 3;
+            s.VolumeDb = -4;
+            s.Compressor = Comp(-24, 4, 6, 6);
+            CheckChainMatchesCurve(s, new double[] { -45, -30, -26, -24, -20, -12, -6 }, "compresseur actif");
+
+            s.Compressor.Enabled = false;
+            s.Compressor.MakeupDb = 12;
+            s.VolumeDb = 2;
+            CheckChainMatchesCurve(s, new double[] { -40, -20, -10 }, "compresseur désactivé (compensation ignorée)");
+
+            s.Compressor = Comp(-30, 2, 0, 24);
+            s.VolumeDb = 6;
+            Check.True(CompressorCurve.IsLimited(-9, s.Compressor, 6, false), "le cas suivant est bien au plafond");
+            CheckChainMatchesCurve(s, new double[] { -12, -6 }, "plafond -1 dBFS");
+        }
+
         public static void CurveUsesClampedSettingsLikeCompressor()
         {
             CompressorSettings c = Comp(-24, 0.2, 40, 99);
@@ -163,6 +210,47 @@ namespace AudioProtheses.Tests
                 Check.True(!g.Active, "compresseur désactivé : courbe grise");
                 Check.True(g.AccessibleDescription.Contains("désactivé"), "description : désactivé");
                 Check.True(!string.IsNullOrEmpty(g.AccessibleName), "nom accessible");
+            }
+        }
+
+        public static void LimitedStateIsAccessible()
+        {
+            using (CompressorGraph g = new CompressorGraph())
+            {
+                g.SetSettings(Comp(-30, 2, 0, 24), 6, false);
+                g.LiveInputDb = -6;
+                Check.True(g.LiveLimited, "point au plafond");
+                Check.True(g.AccessibleDescription.Contains("limité"), "description : limité : " + g.AccessibleDescription);
+                g.LiveInputDb = -50;
+                Check.True(!g.LiveLimited, "point bas : pas limité");
+                Check.True(!g.AccessibleDescription.Contains("limité"), "description sans « limité » : " + g.AccessibleDescription);
+                g.LiveInputDb = -6;
+                Paint(g, 260, 230);   // repère non coloré (contour + libellé) dessiné sans erreur
+            }
+        }
+
+        public static void MovingPointInvalidatesOnlyItsArea()
+        {
+            using (CompressorGraph g = new CompressorGraph())
+            {
+                g.Size = new Size(260, 230);
+                g.CreateControl();
+                g.SetSettings(Comp(-24, 3, 6, 0), 0, false);
+                g.LiveInputDb = -30;
+                System.Collections.Generic.List<Rectangle> rects = new System.Collections.Generic.List<Rectangle>();
+                g.Invalidated += delegate(object o, InvalidateEventArgs e) { rects.Add(e.InvalidRect); };
+                g.LiveInputDb = -20;
+                Check.True(rects.Count > 0, "le déplacement du point redessine quelque chose");
+                long area = 0;
+                foreach (Rectangle r in rects)
+                {
+                    Check.True(r != g.ClientRectangle, "pas tout le contrôle");
+                    area += (long)r.Width * r.Height;
+                }
+                Check.True(area < 260L * 230 / 2, "zone redessinée limitée au point et à ses repères : " + area);
+                rects.Clear();
+                g.SetSettings(Comp(-20, 3, 6, 0), 0, false);
+                Check.True(rects.Count > 0, "changement de réglage : redessin complet");
             }
         }
 

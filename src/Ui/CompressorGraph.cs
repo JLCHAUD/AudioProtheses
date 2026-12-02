@@ -138,6 +138,7 @@ namespace AudioProtheses.Ui
         private double[] curve;
         private int version;
         private double liveInputDb = -120;
+        private bool liveLimited;
 
         // Coordonnées écran mises en cache (recalculées si la taille ou la courbe change).
         private PointF[] shown;
@@ -203,20 +204,36 @@ namespace AudioProtheses.Ui
         {
             curve = CompressorCurve.Compute(settings, volumeDb, bypass);
             version++;
+            liveLimited = ComputeLimited(liveInputDb);
             AccessibleDescription = Describe();
         }
 
         private string Describe()
         {
+            string limitedText = liveLimited ? " Son actuel : limité par le plafond de -1 dBFS." : "";
             string vol = "volume " + Fmt(volumeDb) + " dB";
             if (bypass)
-                return "Mode brut : le compresseur et le volume sont contournés, la sortie suit l'entrée, plafonnée à -1 dBFS par le limiteur.";
+                return "Mode brut : le compresseur et le volume sont contournés, la sortie suit l'entrée, plafonnée à -1 dBFS par le limiteur."
+                    + limitedText;
             if (!settings.Enabled)
-                return "Compresseur désactivé : la sortie suit l'entrée (" + vol + "), plafonnée à -1 dBFS par le limiteur.";
+                return "Compresseur désactivé : la sortie suit l'entrée (" + vol + "), plafonnée à -1 dBFS par le limiteur." + limitedText;
             return "Seuil " + Fmt(settings.ThresholdDb) + " dB, taux " + Fmt(settings.Ratio) + ":1, genou " + Fmt(settings.KneeDb)
                 + " dB, compensation " + Fmt(settings.MakeupDb) + " dB, " + vol
-                + ". Au-dessus de -1 dBFS, le limiteur plafonne la sortie.";
+                + ". Au-dessus de -1 dBFS, le limiteur plafonne la sortie." + limitedText;
         }
+
+        private static bool IsShown(double liveDb)
+        {
+            return liveDb >= CompressorCurve.MinDb && !double.IsInfinity(liveDb);
+        }
+
+        private bool ComputeLimited(double liveDb)
+        {
+            return IsShown(liveDb) && OutputAt(Math.Min(liveDb, CompressorCurve.MaxDb)) > CompressorCurve.CeilingDb;
+        }
+
+        /// <summary>Le son actuel touche le plafond du limiteur (point rouge, cerclé, libellé « limité »).</summary>
+        public bool LiveLimited { get { return liveLimited; } }
 
         private static string Fmt(double v)
         {
@@ -243,15 +260,61 @@ namespace AudioProtheses.Ui
             set
             {
                 double v = double.IsNaN(value) ? -120.0 : value;
-                bool wasShown = liveInputDb >= CompressorCurve.MinDb;
-                bool isShown = v >= CompressorCurve.MinDb;
+                bool wasShown = IsShown(liveInputDb);
+                bool isShown = IsShown(v);
                 if (Math.Abs(v - liveInputDb) < 0.05 && wasShown == isShown) return;
+                // Seule la zone du point (ancien et nouveau, avec leurs repères) est redessinée.
+                InvalidatePoint(liveInputDb);
                 liveInputDb = v;
-                if (wasShown || isShown) Invalidate();
+                InvalidatePoint(liveInputDb);
+                bool lim = ComputeLimited(v);
+                if (lim != liveLimited)
+                {
+                    liveLimited = lim;
+                    AccessibleDescription = Describe();
+                }
             }
         }
 
         // --------------------------------------------------------------- géométrie
+
+        private const float DotRadius = 5.5f;
+        private const int LimitedLabelW = 52;
+
+        /// <summary>Position du point pour un niveau d'entrée (faux s'il est caché).</summary>
+        private bool PointAt(double liveDb, Rectangle p, out float px, out float py, out bool lim)
+        {
+            px = 0; py = 0; lim = false;
+            if (!IsShown(liveDb) || p.Width < 40) return false;
+            double xin = Math.Min(liveDb, CompressorCurve.MaxDb);
+            double yraw = OutputAt(xin);
+            lim = yraw > CompressorCurve.CeilingDb;
+            px = ToX(xin, p);
+            py = ToY(CompressorCurve.Displayed(yraw), p);
+            return true;
+        }
+
+        private static Rectangle LimitedLabelRect(float px, float py, Rectangle p)
+        {
+            int x = (int)px - 10 - LimitedLabelW;
+            if (x < p.Left + 2) x = (int)px + 10;
+            return new Rectangle(x, (int)py + 6, LimitedLabelW, 16);
+        }
+
+        // Le point, ses deux repères pointillés et le libellé « limité ».
+        private void InvalidatePoint(double liveDb)
+        {
+            Rectangle p = PlotRect();
+            float px, py;
+            bool lim;
+            if (!IsHandleCreated || !PointAt(liveDb, p, out px, out py, out lim)) return;
+            int r = (int)Math.Ceiling(DotRadius) + 3;
+            int x = (int)px, y = (int)py;
+            Invalidate(new Rectangle(x - r, y - r, 2 * r + 1, 2 * r + 1));
+            Invalidate(new Rectangle(x - 2, Math.Min(y, p.Bottom), 5, Math.Abs(p.Bottom - y) + 2));
+            Invalidate(new Rectangle(p.Left, y - 2, Math.Max(0, x - p.Left) + 2, 5));
+            if (lim) Invalidate(LimitedLabelRect(px, py, p));
+        }
 
         private Rectangle PlotRect()
         {
@@ -315,7 +378,8 @@ namespace AudioProtheses.Ui
                 }
             }
 
-            g.SetClip(p);
+            GraphicsState beforeClip = g.Save();
+            g.SetClip(p, CombineMode.Intersect);
 
             // Zone du genou et repère du seuil (seulement si le compresseur agit).
             if (active)
@@ -368,7 +432,7 @@ namespace AudioProtheses.Ui
                 }
             }
 
-            g.ResetClip();
+            g.Restore(beforeClip);
 
             // Légendes dans le tracé : plafond en haut à gauche, seuil en bas, axes.
             UiUtil.DrawText(g, "plafond -1 dBFS", Theme.Small, Theme.Bad, new Rectangle(p.Left + 4, (int)cy + 1, p.Width - 8, 16), TextFormatFlags.Left);
@@ -391,13 +455,10 @@ namespace AudioProtheses.Ui
             }
 
             // Point en direct.
-            double lx = liveInputDb;
-            if (lx >= CompressorCurve.MinDb && !double.IsInfinity(lx))
+            float px, py;
+            bool lim;
+            if (PointAt(liveInputDb, p, out px, out py, out lim))
             {
-                double xin = Math.Min(lx, CompressorCurve.MaxDb);
-                double yraw = OutputAt(xin);
-                bool lim = yraw > CompressorCurve.CeilingDb;
-                float px = ToX(xin, p), py = ToY(CompressorCurve.Displayed(yraw), p);
                 using (Pen guide = new Pen(Color.FromArgb(90, Theme.Text), 1f))
                 {
                     guide.DashStyle = DashStyle.Dot;
@@ -407,8 +468,17 @@ namespace AudioProtheses.Ui
                 using (SolidBrush dot = new SolidBrush(lim ? Theme.Bad : Theme.Text))
                 using (Pen ring = new Pen(Theme.Background, 2f))
                 {
-                    g.FillEllipse(dot, px - 5.5f, py - 5.5f, 11f, 11f);
-                    g.DrawEllipse(ring, px - 5.5f, py - 5.5f, 11f, 11f);
+                    g.FillEllipse(dot, px - DotRadius, py - DotRadius, 2 * DotRadius, 2 * DotRadius);
+                    g.DrawEllipse(ring, px - DotRadius, py - DotRadius, 2 * DotRadius, 2 * DotRadius);
+                }
+                if (lim)
+                {
+                    // Repère non coloré : un cercle clair autour du point et le mot « limité ».
+                    using (Pen halo = new Pen(Theme.Text, 1.5f))
+                        g.DrawEllipse(halo, px - DotRadius - 2.5f, py - DotRadius - 2.5f, 2 * DotRadius + 5f, 2 * DotRadius + 5f);
+                    Rectangle lr = LimitedLabelRect(px, py, p);
+                    UiUtil.DrawText(g, "limité", Theme.Small, Theme.Text, lr,
+                        lr.X < px ? TextFormatFlags.Right : TextFormatFlags.Left);
                 }
             }
         }
@@ -430,6 +500,7 @@ namespace AudioProtheses.Ui
         private readonly ReductionHistory history = new ReductionHistory(Seconds * 1000 / TickMs);
         private readonly RectangleF[] bars;
         private double describedDb = double.NaN;
+        private bool bypass;
 
         public ReductionHistoryGraph()
         {
@@ -450,6 +521,19 @@ namespace AudioProtheses.Ui
 
         public ReductionHistory History { get { return history; } }
 
+        /// <summary>Mode Brut : le compresseur n'agit pas sur ce qui est envoyé ; bande grisée.</summary>
+        public bool Bypass
+        {
+            get { return bypass; }
+            set
+            {
+                if (bypass == value) return;
+                bypass = value;
+                Describe(history.Latest);
+                Invalidate();
+            }
+        }
+
         /// <summary>Ajoute la réduction actuelle (dB, ≤ 0) et redessine.</summary>
         public void Push(double reductionDb)
         {
@@ -462,6 +546,11 @@ namespace AudioProtheses.Ui
         private void Describe(double cur)
         {
             describedDb = cur;
+            if (bypass)
+            {
+                AccessibleDescription = "Brut : compresseur sans effet, aucune réduction appliquée au son envoyé.";
+                return;
+            }
             AccessibleDescription = "Réduction actuelle : " + Math.Abs(cur).ToString("0.0", UiUtil.Fr)
                 + " dB. Bande des 5 dernières secondes, de 0 à -24 dB.";
         }
@@ -477,8 +566,8 @@ namespace AudioProtheses.Ui
             double cur = history.Latest;
             int lineH = h / 3;
             UiUtil.DrawText(g, "Réduction", Theme.Small, Theme.Muted, new Rectangle(0, 0, TextWidth, lineH), TextFormatFlags.Left);
-            UiUtil.DrawText(g, cur.ToString("0.0", UiUtil.Fr) + " dB", Theme.Font, cur < -0.5 ? Theme.Warn : Theme.Text,
-                new Rectangle(0, lineH, TextWidth, lineH), TextFormatFlags.Left);
+            UiUtil.DrawText(g, bypass ? "Brut" : cur.ToString("0.0", UiUtil.Fr) + " dB", Theme.Font,
+                bypass ? Theme.Muted : (cur < -0.5 ? Theme.Warn : Theme.Text), new Rectangle(0, lineH, TextWidth, lineH), TextFormatFlags.Left);
             UiUtil.DrawText(g, "5 dernières s", Theme.Small, Theme.Muted, new Rectangle(0, 2 * lineH, TextWidth, h - 2 * lineH), TextFormatFlags.Left);
 
             Rectangle p = new Rectangle(TextWidth + ScaleWidth, 6, w - TextWidth - ScaleWidth - 2, h - 12);
@@ -494,6 +583,12 @@ namespace AudioProtheses.Ui
                         UiUtil.DrawText(g, ((int)GridDbs[i]).ToString(UiUtil.Fr), Theme.Small, Theme.Muted,
                             new Rectangle(TextWidth, (int)y - 8, ScaleWidth - 4, 16), TextFormatFlags.Right);
                 }
+            }
+
+            if (bypass)
+            {
+                UiUtil.DrawText(g, "Brut : compresseur sans effet", Theme.Small, Theme.Muted, p, TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis);
+                return;
             }
 
             // Barres depuis le haut (0 dB) vers le bas ; la plus récente au bord droit.
