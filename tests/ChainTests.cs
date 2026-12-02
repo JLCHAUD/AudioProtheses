@@ -240,6 +240,62 @@ namespace AudioProtheses.Tests
             }
         }
 
+        // Son de Windows coupé : silence en 5 ms sans saut, reprise en 30 ms, à l'entrée de la chaîne (le compresseur
+        // ne voit pas le bip). Indépendant du fondu de pause/veille.
+        public static void SystemSoundCutIsShortAndClickFree()
+        {
+            ProcessingChain chain = new ProcessingChain(48000, 1);
+            chain.Apply(NoCompressor());
+            float[] warm = Constant(4800, 1, 0.5f);
+            chain.Process(warm, warm.Length);
+            Check.True(!chain.SystemSoundCut, "pas de coupure par défaut");
+
+            chain.SystemSoundCut = true;
+            float[] buf = Constant(4800, 1, 0.5f);
+            chain.Process(buf, buf.Length);
+            Check.True(buf[0] > 0.49, "début du fondu encore plein " + buf[0]);
+            Check.True(MaxStep(buf, 0, buf.Length) <= 0.5 / 240 + 1e-6, "fondu de 5 ms sans saut : " + MaxStep(buf, 0, buf.Length));
+            Check.True(Math.Abs(buf[238]) > 0 && Math.Abs(buf[239]) < 1e-6, "silence en 5 ms (240 trames) : " + buf[238] + " / " + buf[239]);
+            Check.True(Math.Abs(buf[4799]) < 1e-6, "silence ensuite");
+            Check.True(chain.CompressorInputPeak > 0.49, "le morceau contenait encore le début du fondu");
+
+            float[] mid = Constant(480, 1, 0.5f);
+            chain.Process(mid, mid.Length);
+            Check.True(chain.CompressorInputPeak < 1e-6, "pendant la coupure, le compresseur ne voit rien (graphe cohérent)");
+
+            chain.SystemSoundCut = false;
+            float[] back = Constant(4800, 1, 0.5f);
+            chain.Process(back, back.Length);
+            Check.True(back[0] <= 0.5 / 1440 + 1e-7, "reprise depuis 0 : " + back[0]);
+            Check.True(MaxStep(back, 0, back.Length) < 0.5 / 1000, "reprise sans saut");
+            Check.Near(back[1440], 0.5, 1e-4, "plein niveau après 30 ms");
+        }
+
+        public static void SystemSoundCutAlsoCutsRawPathAndComposesWithFade()
+        {
+            ProcessingChain chain = new ProcessingChain(48000, 1);
+            chain.Bypass = true;
+            chain.Apply(NoCompressor());
+            chain.SystemSoundCut = true;
+            float[] buf = Constant(4800, 1, 0.5f);
+            chain.Process(buf, buf.Length);
+            Check.True(Math.Abs(buf[4799]) < 1e-6, "son brut coupé aussi");
+
+            // Fondu de veille pendant la coupure, puis fin de coupure : rien ne remonte tant que le fondu de veille tient.
+            chain.FadeOut();
+            float[] b2 = Constant(4800, 1, 0.5f);
+            chain.Process(b2, b2.Length);
+            chain.SystemSoundCut = false;
+            float[] b3 = Constant(4800, 1, 0.5f);
+            chain.Process(b3, b3.Length);
+            Check.True(Math.Abs(b3[4799]) < 1e-6, "fondu de veille toujours à 0 : silence");
+            chain.FadeIn();
+            float[] b4 = Constant(4800, 1, 0.5f);
+            chain.Process(b4, b4.Length);
+            Check.True(MaxStep(b4, 0, b4.Length) < 0.5 / 1000, "reprise sans saut");
+            Check.True(b4[4799] > 0.49, "plein niveau");
+        }
+
         public static void OutputNeverAboveCeiling()
         {
             ProcessingChain chain = new ProcessingChain(48000, 2);

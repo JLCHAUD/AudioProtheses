@@ -54,6 +54,21 @@ namespace AudioProtheses.Tests
             Check.True(!r.IsRamping, "rampe terminée");
         }
 
+        public static void RampWithOwnDuration()
+        {
+            GainRamp r = new GainRamp(48000, 30);
+            r.SetTarget(0, 240);   // 5 ms
+            for (int i = 0; i < 239; i++) r.Next();
+            Check.True(r.Current > 0, "pas encore à 0 après 239 pas");
+            r.Next();
+            Check.Near(r.Current, 0, 1e-12, "0 en 240 pas");
+            r.SetTarget(1);        // durée par défaut : 30 ms
+            for (int i = 0; i < 1439; i++) r.Next();
+            Check.True(r.Current < 1, "pas encore à 1 après 1439 pas");
+            r.Next();
+            Check.Near(r.Current, 1, 1e-12, "1 en 1440 pas");
+        }
+
         public static void RampHasNoJump()
         {
             GainRamp r = new GainRamp(48000, 30);

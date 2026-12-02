@@ -26,6 +26,13 @@ namespace AudioProtheses.Dsp
 
         public void SetTarget(double linear)
         {
+            SetTarget(linear, rampSamples);
+        }
+
+        /// <summary>Cible atteinte en « samples » pas (au moins 1) au lieu de la durée par défaut.</summary>
+        public void SetTarget(double linear, int samples)
+        {
+            if (samples < 1) samples = 1;
             target = linear;
             if (Current == target)
             {
@@ -33,8 +40,8 @@ namespace AudioProtheses.Dsp
                 step = 0.0;
                 return;
             }
-            step = (target - Current) / rampSamples;
-            remaining = rampSamples;
+            step = (target - Current) / samples;
+            remaining = samples;
         }
 
         public void Jump(double linear)

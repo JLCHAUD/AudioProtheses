@@ -4,7 +4,7 @@ using System.Threading;
 namespace AudioProtheses.Dsp
 {
     /// <summary>
-    /// Chaîne : pré-gain → égaliseur → compresseur → volume → [fondu traité/brut] → gain de reprise → limiteur.
+    /// Chaîne : [coupure des sons de Windows] → pré-gain → égaliseur → compresseur → volume → [fondu traité/brut] → gain de reprise → limiteur.
     /// Apply, Bypass et FadeInFromSilence peuvent venir d'un autre fil que Process : ils posent
     /// une demande, prise en compte au début du Process suivant (les rampes ne sont touchées que sur le fil audio).
     /// La correction de l'égaliseur (curseurs → gains internes) est calculée dans Apply, sur le fil
@@ -13,6 +13,8 @@ namespace AudioProtheses.Dsp
     public sealed class ProcessingChain
     {
         private const double RampMs = 30;
+        /// <summary>Fondu de coupure d'un son de Windows : assez court pour tomber avant le son, assez long pour ne pas cliquer.</summary>
+        public const double SystemCutFadeMs = 5;
         private const int MaxChunkSamples = 65536;
         private const int EqSubBlockFrames = 64;
 
@@ -23,6 +25,10 @@ namespace AudioProtheses.Dsp
         private readonly GainRamp volume;
         private readonly GainRamp mix;        // 0 = traité, 1 = brut
         private readonly GainRamp fade;       // gain de reprise
+        private readonly GainRamp systemCut;  // coupure des sons de Windows, à l'entrée de la chaîne
+        private readonly int systemCutDownSamples;
+        private volatile bool systemCutRequested;
+        private bool systemCutApplied;        // fil audio seulement
         private readonly float[] scratch;
         private readonly int chunkSamples;
 
@@ -58,6 +64,8 @@ namespace AudioProtheses.Dsp
             volume = new GainRamp(sampleRate, RampMs);
             mix = new GainRamp(sampleRate, RampMs);
             fade = new GainRamp(sampleRate, RampMs);
+            systemCut = new GainRamp(sampleRate, RampMs);
+            systemCutDownSamples = Math.Max(1, (int)Math.Round(SystemCutFadeMs * sampleRate / 1000.0));
             mix.Jump(0.0);
             chunkSamples = Math.Max(1, MaxChunkSamples / channels) * channels;
             scratch = new float[chunkSamples];
@@ -161,6 +169,17 @@ namespace AudioProtheses.Dsp
             Interlocked.Exchange(ref fadeRequest, FadeToFull);
         }
 
+        /// <summary>
+        /// Coupure d'un son de Windows, à l'ENTRÉE de la chaîne (avant pré-gain, égaliseur, compresseur et chemin brut) :
+        /// silence en 5 ms, reprise en 30 ms. Le compresseur et son graphe ne voient pas le son coupé ; le fondu de
+        /// pause/veille est un gain distinct, les deux se multiplient. Pris en compte au début du Process suivant.
+        /// </summary>
+        public bool SystemSoundCut
+        {
+            get { return systemCutRequested; }
+            set { systemCutRequested = value; }
+        }
+
         /// <summary>Traite en place sampleCount échantillons entrelacés (trames x canaux).</summary>
         public void Process(float[] buf, int sampleCount)
         {
@@ -194,6 +213,14 @@ namespace AudioProtheses.Dsp
             else if (req == FadeMute)
             {
                 fade.Jump(0.0);
+            }
+
+            bool cutNow = systemCutRequested;
+            if (cutNow != systemCutApplied)
+            {
+                systemCutApplied = cutNow;
+                if (cutNow) systemCut.SetTarget(0.0, systemCutDownSamples);
+                else systemCut.SetTarget(1.0);
             }
 
             double wantedMix = bypass ? 1.0 : 0.0;
@@ -294,6 +321,17 @@ namespace AudioProtheses.Dsp
             int ch = Channels;
             int frames = n / ch;
             float[] wet = scratch;
+
+            // Coupure des sons de Windows : sur l'entrée elle-même, donc sur les deux chemins.
+            if (systemCut.IsRamping || systemCut.Current != 1.0)
+            {
+                for (int f = 0; f < frames; f++)
+                {
+                    double g = systemCut.Next();
+                    int o = offset + f * ch;
+                    for (int c = 0; c < ch; c++) buf[o + c] = (float)(buf[o + c] * g);
+                }
+            }
 
             // Chemin traité sur une copie ; l'entrée brute reste dans buf.
             for (int f = 0; f < frames; f++)
