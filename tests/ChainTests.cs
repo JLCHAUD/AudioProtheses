@@ -56,6 +56,23 @@ namespace AudioProtheses.Tests
                 Check.Near(buf[i], input[i], 1e-5, "échantillon " + i);
         }
 
+        public static void CompressorInputPeakIsMeasuredAfterPreGain()
+        {
+            ProcessingChain chain = new ProcessingChain(48000, 2);
+            ChainSettings s = NoCompressor();
+            s.PreGainDb = 6;
+            chain.Apply(s);
+            float[] buf = Sine(0, 4800, 2, 48000, 0.1, -1);
+            chain.Process(buf, buf.Length);
+            Check.Near(chain.CompressorInputPeak, 0.1 * Math.Pow(10, 6 / 20.0), 0.002, "crête à l'entrée du compresseur = entrée + pré-gain");
+            float[] quiet = Sine(4800, 4800, 2, 48000, 0.01, -1);
+            chain.Process(quiet, quiet.Length);
+            Check.Near(chain.CompressorInputPeak, 0.01 * Math.Pow(10, 6 / 20.0), 0.0005, "remise à zéro à chaque Process");
+            float[] silence = new float[960];
+            chain.Process(silence, silence.Length);
+            Check.Near(chain.CompressorInputPeak, 0, 0, "silence : 0");
+        }
+
         public static void FirstApplyJumpsToTarget()
         {
             ProcessingChain chain = new ProcessingChain(48000, 1);

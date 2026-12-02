@@ -72,7 +72,7 @@ namespace AudioProtheses.Audio
         private bool errorLatched;
         private ProcessingChain currentChain;
         private SampleRing currentRing;
-        private double inPeakLin, outPeakLin;
+        private double inPeakLin, outPeakLin, compInPeakLin;
         private double lifetimeInPeakLin, lifetimeOutPeakLin; // diagnostic et tests : jamais remis à zéro, sans plancher
         private long capturedFrames, silenceFills, dropsBase, streamDrops;
         private int sampleRate, channels;
@@ -95,7 +95,7 @@ namespace AudioProtheses.Audio
         private bool restoreFailed;
         private string lastDefaultId;
         private string lastDefaultName;
-        private float localIn, localOut;
+        private float localIn, localOut, localCompIn;
         private long localCaptured, localSilence;
         private double localLatencyMs;
 
@@ -280,8 +280,10 @@ namespace AudioProtheses.Audio
             {
                 st.InPeakDb = ToDb(inPeakLin);
                 st.OutPeakDb = ToDb(outPeakLin);
+                st.CompressorInputDb = ToDb(compInPeakLin);
                 inPeakLin = 0;
                 outPeakLin = 0;
+                compInPeakLin = 0;
                 ProcessingChain c = currentChain;
                 if (c != null)
                 {
@@ -1122,6 +1124,8 @@ namespace AudioProtheses.Audio
                         fault = ex; // ce morceau n'ira nulle part
                         break;
                     }
+                    float cin = s.Chain.CompressorInputPeak;   // même fil, juste après Process
+                    if (cin > localCompIn) localCompIn = cin;
                     s.Ring.WriteInterleaved(s.Work, count, ch);
                     s.Latency.Write(s.Work, count);
                     done += n;
@@ -1206,6 +1210,7 @@ namespace AudioProtheses.Audio
         {
             localIn = 0f;
             localOut = 0f;
+            localCompIn = 0f;
             localCaptured = 0;
             localSilence = 0;
             localLatencyMs = 0;
@@ -1219,6 +1224,7 @@ namespace AudioProtheses.Audio
             {
                 if (localIn > inPeakLin) inPeakLin = localIn;
                 if (localOut > outPeakLin) outPeakLin = localOut;
+                if (localCompIn > compInPeakLin) compInPeakLin = localCompIn;
                 if (localIn > lifetimeInPeakLin) lifetimeInPeakLin = localIn;
                 if (localOut > lifetimeOutPeakLin) lifetimeOutPeakLin = localOut;
                 capturedFrames += localCaptured;

@@ -24,6 +24,27 @@ namespace AudioProtheses.Dsp
         {
             return (CompressorSettings)MemberwiseClone();
         }
+
+        /// <summary>Copie bornée aux plages du compresseur (celle qu'applique Compressor.Configure).</summary>
+        public CompressorSettings Clamped()
+        {
+            CompressorSettings c = Clone();
+            c.ThresholdDb = Limit(c.ThresholdDb, -60, 0);
+            c.Ratio = Limit(c.Ratio, 1, 20);
+            c.AttackMs = Limit(c.AttackMs, 1, 200);
+            c.ReleaseMs = Limit(c.ReleaseMs, 20, 1000);
+            c.KneeDb = Limit(c.KneeDb, 0, 12);
+            c.MakeupDb = Limit(c.MakeupDb, 0, 24);
+            return c;
+        }
+
+        private static double Limit(double v, double lo, double hi)
+        {
+            if (double.IsNaN(v)) return lo;
+            if (v < lo) return lo;
+            if (v > hi) return hi;
+            return v;
+        }
     }
 
     /// <summary>
@@ -63,13 +84,7 @@ namespace AudioProtheses.Dsp
 
         public void Configure(CompressorSettings s)
         {
-            CompressorSettings c = s.Clone();
-            c.ThresholdDb = Clamp(c.ThresholdDb, -60, 0);
-            c.Ratio = Clamp(c.Ratio, 1, 20);
-            c.AttackMs = Clamp(c.AttackMs, 1, 200);
-            c.ReleaseMs = Clamp(c.ReleaseMs, 20, 1000);
-            c.KneeDb = Clamp(c.KneeDb, 0, 12);
-            c.MakeupDb = Clamp(c.MakeupDb, 0, 24);
+            CompressorSettings c = s.Clamped();
             lock (sync)
             {
                 pending = c;
@@ -158,14 +173,6 @@ namespace AudioProtheses.Dsp
                     buf[o + ch] = (float)(buf[o + ch] * gain);
             }
             CurrentReductionDb = reductionDb;
-        }
-
-        private static double Clamp(double v, double lo, double hi)
-        {
-            if (double.IsNaN(v)) return lo;
-            if (v < lo) return lo;
-            if (v > hi) return hi;
-            return v;
         }
     }
 }

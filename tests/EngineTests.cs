@@ -23,6 +23,8 @@ namespace AudioProtheses.Tests
             EngineStats s = engine.GetStats();
             Check.True(s != null, "mesures disponibles sans démarrage");
             Check.Near(s.InPeakDb, -120, 1e-9, "crête d'entrée au plancher");
+            Check.Near(s.CompressorInputDb, -120, 1e-9, "entrée du compresseur au plancher");
+            Check.Near(new EngineStats().CompressorInputDb, -120, 0, "valeur par défaut : plancher");
             engine.Dispose();
         }
 

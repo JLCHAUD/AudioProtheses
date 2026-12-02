@@ -10,6 +10,7 @@ namespace AudioProtheses.Audio
     {
         public double InPeakDb;              // crête de la capture, avant la chaîne, depuis le dernier GetStats (dBFS, plancher -120)
         public double OutPeakDb;             // crête de ce qui est envoyé, depuis le dernier GetStats (dBFS, plancher -120)
+        public double CompressorInputDb = -120;   // crête à l'entrée du compresseur (après pré-gain et égaliseur), depuis le dernier GetStats (dBFS, plancher -120)
         public double CompressorReductionDb;
         public double LimiterReductionDb;
         public bool LimiterWorkingHard;

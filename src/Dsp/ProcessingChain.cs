@@ -45,6 +45,7 @@ namespace AudioProtheses.Dsp
         private readonly float[] eqBlock;
         private bool started;
         private double mixTarget;
+        private float compressorInputPeak;
 
         public ProcessingChain(double sampleRate, int channels)
         {
@@ -77,6 +78,15 @@ namespace AudioProtheses.Dsp
         public double CompressorReductionDb
         {
             get { return compressor.CurrentReductionDb; }
+        }
+
+        /// <summary>
+        /// Crête linéaire à l'entrée du compresseur (après pré-gain et égaliseur) pendant le dernier Process.
+        /// Fil audio seulement : à lire juste après Process, sur le même fil.
+        /// </summary>
+        public float CompressorInputPeak
+        {
+            get { return compressorInputPeak; }
         }
 
         public double LimiterReductionDb
@@ -199,6 +209,7 @@ namespace AudioProtheses.Dsp
                 mix.SetTarget(wantedMix);
             }
 
+            compressorInputPeak = 0f;
             int ch = Channels;
             int usable = (sampleCount / ch) * ch;
             for (int pos = 0; pos < usable; pos += chunkSamples)
@@ -297,6 +308,15 @@ namespace AudioProtheses.Dsp
                 }
             }
             ProcessEq(wet, n);
+            // Niveau vu par le compresseur (graphe de la fenêtre) ; NaN ignoré, le compresseur le met à 0.
+            float pk = compressorInputPeak;
+            for (int i = 0; i < n; i++)
+            {
+                float a = Math.Abs(wet[i]);
+                if (a > pk) pk = a;
+            }
+            if (float.IsInfinity(pk)) pk = float.MaxValue;
+            compressorInputPeak = pk;
             compressor.Process(wet, n);
             for (int f = 0; f < frames; f++)
             {
